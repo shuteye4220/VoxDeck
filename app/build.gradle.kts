@@ -66,6 +66,12 @@ android {
 
     defaultConfig {
         applicationId = "app.voxdeck"
+        // The BrailleSense fork's own builds pass -PidSuffix=.braillesense, so they install beside
+        // the official VoxDeck instead of clashing with its signature. Without it, nothing changes.
+        (project.findProperty("idSuffix") as String?)?.let {
+            applicationIdSuffix = it
+            versionNameSuffix = "-braillesense"
+        }
 
         minSdk = 26
 
