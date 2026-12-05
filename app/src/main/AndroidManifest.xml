@@ -22,6 +22,9 @@
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <uses-permission android:name="android.permission.VIBRATE" />
     <uses-permission android:name="io.github.aaron_gh.sandfly.permission.DIRECT_TOUCH" />
+    <!-- Backtalk's SpeechControlService is guarded by this permission; without it bindService()
+         throws SecurityException and game speech silently falls back to Android TTS. -->
+    <uses-permission android:name="fyi.quin.backtalk.permission.SPEAK" />
 
     <!-- Bluetooth LE for the Steam Controller direct-BLE path (no Puck dongle). CONNECT only: the transport
          talks exclusively to a BONDED controller and never scans, so neither BLUETOOTH_SCAN nor location is
