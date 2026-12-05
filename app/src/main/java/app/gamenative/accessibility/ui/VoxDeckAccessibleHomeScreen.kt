@@ -38,9 +38,12 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.CustomAccessibilityAction
 import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.customActions
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.onClick
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
@@ -666,10 +669,35 @@ private fun AccessibleLibraryGameCard(
         "Not installed"
     }
 
-    Card(modifier = Modifier.fillMaxWidth()) {
+    val name = item.name.ifBlank { item.appId }
+    val playLabel = if (canLaunchInstalled) "Play" else "Install and play"
+
+    // For screen readers the whole card is one item: double-tap plays, and the other buttons are
+    // custom actions, so each game is a single swipe. The buttons below stay for touch and sight.
+    Card(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clearAndSetSemantics {
+                contentDescription = buildString {
+                    append(name).append(", ").append(sourceLabel).append(", ").append(statusLabel)
+                    if (isUninstalling) append(", uninstalling")
+                }
+                heading()
+                if (!anyUninstallBusy) {
+                    onClick(label = playLabel) { onPlay(); true }
+                    customActions = buildList {
+                        add(CustomAccessibilityAction("Open container") { onOpenContainer(); true })
+                        add(CustomAccessibilityAction("Edit container") { onEditContainer(); true })
+                        if (canLaunchInstalled) {
+                            add(CustomAccessibilityAction("Uninstall") { onUninstall(); true })
+                        }
+                    }
+                }
+            },
+    ) {
         Column(modifier = Modifier.padding(14.dp)) {
             Text(
-                text = item.name.ifBlank { item.appId },
+                text = name,
                 style = MaterialTheme.typography.titleMedium,
                 modifier = Modifier.semantics { heading() },
             )
