@@ -54,20 +54,21 @@ jobs:
           POSTHOG_HOST=https://us.i.posthog.com
           EOT
 
-      # Same key across builds, so a new APK installs over the last one.
-      - name: Restore the debug signing key
-        uses: actions/cache@v4
-        with:
-          path: ~/.android/debug.keystore
-          key: voxdeck-fork-debug-keystore-v1
-
       - name: Build modern ARM64 APK
         run: ./gradlew -Pkotlin.daemon.jvmargs=-Xmx4g -PidSuffix=.fork :app:assembleModernRelease
 
-      - name: Name the APK
+      # Re-sign with the committed sideload key (signing/voxdeck-fork.p12), so every build has the
+      # same signature and a new APK installs over the last one. The key is public on purpose: it
+      # only identifies this personal fork build, never the official VoxDeck.
+      - name: Sign the APK with the fork key
         run: |
           apk=$(ls app/build/outputs/apk/modern/release/*.apk | head -n 1)
-          cp "$apk" voxdeck-fork-modern-arm64.apk
+          apksigner=$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -n 1)/apksigner
+          "$apksigner" sign \
+            --ks signing/voxdeck-fork.p12 --ks-type PKCS12 --ks-key-alias voxdeck-fork \
+            --ks-pass pass:voxdeck-fork --key-pass pass:voxdeck-fork \
+            --out voxdeck-fork-modern-arm64.apk "$apk"
+          "$apksigner" verify --print-certs voxdeck-fork-modern-arm64.apk | head -n 3
           ls -la voxdeck-fork-modern-arm64.apk
 
       - name: Publish to the fork-latest pre-release
