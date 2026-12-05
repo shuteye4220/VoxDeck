@@ -67,10 +67,14 @@ android {
     defaultConfig {
         applicationId = "app.voxdeck"
         // Fork builds pass e.g. -PidSuffix=.fork, so they install beside the official VoxDeck
-        // instead of clashing with its signature. Without it, nothing changes.
+        // instead of clashing with its signature, under their own name (e.g. "VoxDeck Fork") so a
+        // screen reader can tell the two apart. Without it, nothing changes.
+        manifestPlaceholders["appLabel"] = "@string/app_name"
         (project.findProperty("idSuffix") as String?)?.let {
+            val suffixName = it.trimStart('.')
             applicationIdSuffix = it
-            versionNameSuffix = "-" + it.trimStart('.')
+            versionNameSuffix = "-$suffixName"
+            manifestPlaceholders["appLabel"] = "VoxDeck " + suffixName.replaceFirstChar(Char::uppercase)
         }
 
         minSdk = 26
