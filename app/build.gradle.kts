@@ -66,6 +66,12 @@ android {
 
     defaultConfig {
         applicationId = "app.voxdeck"
+        // Fork builds pass e.g. -PidSuffix=.fork, so they install beside the official VoxDeck
+        // instead of clashing with its signature. Without it, nothing changes.
+        (project.findProperty("idSuffix") as String?)?.let {
+            applicationIdSuffix = it
+            versionNameSuffix = "-" + it.trimStart('.')
+        }
 
         minSdk = 26
 

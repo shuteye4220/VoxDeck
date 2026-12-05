@@ -1,0 +1,82 @@
+name: Fork build
+
+# Builds main as a modern ARM64 APK with the app ID app.voxdeck.fork, so it installs beside
+# the official VoxDeck, and publishes it to the fork-latest pre-release for a stable download link.
+on:
+  push:
+    branches: [ "main" ]
+    paths-ignore:
+      - '**.md'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: fork-build
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - name: Free disk space
+        run: |
+          sudo rm -rf /usr/share/dotnet /opt/ghc /usr/local/.ghcup /opt/hostedtoolcache/CodeQL /usr/local/share/boost /usr/share/swift
+          df -h /
+
+      - name: Add swap
+        run: |
+          sudo fallocate -l 8G /mnt/swapfile.ci
+          sudo chmod 600 /mnt/swapfile.ci
+          sudo mkswap /mnt/swapfile.ci
+          sudo swapon /mnt/swapfile.ci
+
+      - uses: actions/checkout@v4
+
+      - name: Check out leveldb + snappy submodules
+        run: git submodule update --init --recursive iq80-leveldb/upstream snappy-java/upstream
+
+      - name: Set up Java 17
+        uses: actions/setup-java@v4
+        with:
+          java-version: '17'
+          distribution: 'temurin'
+
+      - name: Setup Gradle
+        uses: gradle/actions/setup-gradle@v4
+
+      - name: Placeholder credentials
+        run: |
+          cat <<EOT > local.properties
+          POSTHOG_API_KEY=dummy
+          POSTHOG_HOST=https://us.i.posthog.com
+          EOT
+
+      # Same key across builds, so a new APK installs over the last one.
+      - name: Restore the debug signing key
+        uses: actions/cache@v4
+        with:
+          path: ~/.android/debug.keystore
+          key: voxdeck-fork-debug-keystore-v1
+
+      - name: Build modern ARM64 APK
+        run: ./gradlew -Pkotlin.daemon.jvmargs=-Xmx4g -PidSuffix=.fork :app:assembleModernRelease
+
+      - name: Name the APK
+        run: |
+          apk=$(ls app/build/outputs/apk/modern/release/*.apk | head -n 1)
+          cp "$apk" voxdeck-fork-modern-arm64.apk
+          ls -la voxdeck-fork-modern-arm64.apk
+
+      - name: Publish to the fork-latest pre-release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release delete fork-latest --yes --cleanup-tag || true
+          gh release create fork-latest voxdeck-fork-modern-arm64.apk \
+            --prerelease \
+            --target "$GITHUB_SHA" \
+            --title "VoxDeck fork (latest main build)" \
+            --notes "Built from ${GITHUB_REF_NAME} at ${GITHUB_SHA::7}. Installs beside the official VoxDeck as app.voxdeck.fork."
