@@ -38,7 +38,9 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
@@ -54,6 +56,8 @@ import app.gamenative.service.amazon.AmazonService
 import app.gamenative.service.epic.EpicService
 import app.gamenative.service.gog.GOGService
 import app.gamenative.accessibility.agm.AudiogameInstaller
+import app.gamenative.ui.component.dialog.ContainerConfigDialog
+import app.gamenative.ui.component.dialog.Html5DialogOptions
 import app.gamenative.ui.components.rememberCustomGameFolderPicker
 import app.gamenative.ui.model.LibraryViewModel
 import app.gamenative.ui.screen.PluviaScreen
@@ -62,10 +66,13 @@ import app.gamenative.ui.screen.auth.EpicOAuthActivity
 import app.gamenative.ui.screen.auth.GOGOAuthActivity
 import app.gamenative.utils.ContainerUtils
 import app.gamenative.utils.CustomGameScanner
+import com.winlator.container.ContainerData
 import java.io.File
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import timber.log.Timber
 
 private enum class VoxDeckTab(val title: String) {
     LIBRARY("My Library"),
@@ -118,6 +125,9 @@ fun VoxDeckAccessibleHomeScreen(
     var pendingExePickItem by remember { mutableStateOf<LibraryItem?>(null) }
     var pendingExeCandidates by remember { mutableStateOf<List<String>>(emptyList()) }
     var showHelpDialog by rememberSaveable { mutableStateOf(false) }
+    var speechTestStatus by remember { mutableStateOf("") }
+    var editContainerItem by remember { mutableStateOf<LibraryItem?>(null) }
+    var editContainerData by remember { mutableStateOf<ContainerData?>(null) }
 
     val folderPicker = rememberCustomGameFolderPicker(
         onPathSelected = { selectedPath ->
@@ -262,6 +272,22 @@ fun VoxDeckAccessibleHomeScreen(
                         }
                     },
                     onOpenContainer = { item -> onClickPlay(item.appId, true) },
+                    onEditContainer = { item ->
+                        scope.launch {
+                            val data = withContext(Dispatchers.IO) {
+                                runCatching {
+                                    ContainerUtils.toContainerData(ContainerUtils.getOrCreateContainer(context, item.appId))
+                                }.onFailure { Timber.w(it, "[VoxDeck] Couldn't load container for %s", item.appId) }
+                                    .getOrNull()
+                            }
+                            if (data != null) {
+                                editContainerData = data
+                                editContainerItem = item
+                            } else {
+                                libraryStatusMessage = "Couldn't open the container settings for ${item.name}."
+                            }
+                        }
+                    },
                     onRequestUninstall = { item -> pendingUninstallItem = item },
                 )
 
@@ -299,18 +325,74 @@ fun VoxDeckAccessibleHomeScreen(
                     onOpenDownloads = onDownloadsClick,
                     onOpenSettings = { onNavigateRoute(PluviaScreen.Settings.route) },
                     onOpenHelp = { showHelpDialog = true },
+                    speechTestStatus = speechTestStatus,
                     onTestSpeech = {
-                        VoxDeckSpeechRouter.init(context)
-                        val backend = VoxDeckSpeechRouter.activeBackend().name
-                        val port = VoxDeckSpeechBridgeServer.activePort
-                        VoxDeckSpeechRouter.announce(
-                            "VoxDeck speech test. Active backend is $backend. Bridge port is $port.",
-                        )
+                        speechTestStatus = "Testing speech…"
+                        scope.launch {
+                            VoxDeckSpeechRouter.reconnectIfNeeded(context)
+                            // Binding is asynchronous; give the screen reader a moment to connect.
+                            delay(1500)
+                            val backend = VoxDeckSpeechRouter.activeBackend().name
+                            val port = VoxDeckSpeechBridgeServer.activePort
+                            VoxDeckSpeechRouter.announce(
+                                "VoxDeck speech test. Active backend is $backend. Bridge port is $port.",
+                            )
+                            // Shown in a live region, so the screen reader reads it itself even
+                            // when the bridge above can't speak.
+                            speechTestStatus = VoxDeckSpeechRouter.describeStatus()
+                        }
                     },
                     onSwitchToClassicView = onSwitchToClassicView,
                 )
             }
         }
+    }
+
+    val itemForContainer = editContainerItem
+    val dataForContainer = editContainerData
+    if (itemForContainer != null && dataForContainer != null) {
+        val closeContainerSettings = {
+            editContainerItem = null
+            editContainerData = null
+        }
+        ContainerConfigDialog(
+            title = "${itemForContainer.name.ifBlank { itemForContainer.appId }} container settings",
+            initialConfig = dataForContainer,
+            onDismissRequest = closeContainerSettings,
+            onSave = { newConfig ->
+                scope.launch {
+                    val saved = withContext(Dispatchers.IO) {
+                        runCatching { ContainerUtils.applyToContainer(context, itemForContainer.appId, newConfig) }
+                            .onFailure { Timber.w(it, "[VoxDeck] Couldn't save container for %s", itemForContainer.appId) }
+                            .isSuccess
+                    }
+                    closeContainerSettings()
+                    libraryStatusMessage = if (saved) {
+                        "Saved container settings for ${itemForContainer.name}."
+                    } else {
+                        "Couldn't save container settings for ${itemForContainer.name}."
+                    }
+                    VoxDeckSpeechRouter.announce(libraryStatusMessage)
+                }
+            },
+            // Same as the classic view's generic editor: the web version entry only shows for
+            // a container that already uses it.
+            html5 = Html5DialogOptions(
+                appId = itemForContainer.appId,
+                available = false,
+                onSave = { newConfig, onComplete ->
+                    scope.launch {
+                        try {
+                            if (ContainerUtils.applyToContainerGated(context, itemForContainer.appId, newConfig)) {
+                                closeContainerSettings()
+                            }
+                        } finally {
+                            onComplete()
+                        }
+                    }
+                },
+            ),
+        )
     }
 
     pendingUninstallItem?.let { item ->
@@ -440,6 +522,7 @@ private fun AccessibleLibraryTab(
     onRefresh: () -> Unit,
     onPlay: (LibraryItem) -> Unit,
     onOpenContainer: (LibraryItem) -> Unit,
+    onEditContainer: (LibraryItem) -> Unit,
     onRequestUninstall: (LibraryItem) -> Unit,
 ) {
     val context = LocalContext.current
@@ -517,6 +600,7 @@ private fun AccessibleLibraryTab(
                 text = statusMessage,
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.primary,
+                modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
             )
         }
 
@@ -547,6 +631,7 @@ private fun AccessibleLibraryTab(
                         anyUninstallBusy = uninstallingAppId != null,
                         onPlay = { onPlay(item) },
                         onOpenContainer = { onOpenContainer(item) },
+                        onEditContainer = { onEditContainer(item) },
                         onUninstall = { onRequestUninstall(item) },
                     )
                 }
@@ -562,6 +647,7 @@ private fun AccessibleLibraryGameCard(
     anyUninstallBusy: Boolean,
     onPlay: () -> Unit,
     onOpenContainer: () -> Unit,
+    onEditContainer: () -> Unit,
     onUninstall: () -> Unit,
 ) {
     val sourceLabel = when (item.gameSource) {
@@ -628,6 +714,21 @@ private fun AccessibleLibraryGameCard(
                         modifier = Modifier.clearAndSetSemantics {},
                     )
                 }
+            }
+            Spacer(modifier = Modifier.height(6.dp))
+            OutlinedButton(
+                onClick = onEditContainer,
+                enabled = !anyUninstallBusy,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .semantics {
+                        contentDescription = "Edit container settings for ${item.name}"
+                    },
+            ) {
+                Text(
+                    text = "Edit Container",
+                    modifier = Modifier.clearAndSetSemantics {},
+                )
             }
             if (canLaunchInstalled) {
                 Spacer(modifier = Modifier.height(6.dp))
@@ -697,6 +798,7 @@ private fun AccessibleStoresAndSettingsTab(
     onOpenDownloads: () -> Unit,
     onOpenSettings: () -> Unit,
     onOpenHelp: () -> Unit,
+    speechTestStatus: String,
     onTestSpeech: () -> Unit,
     onSwitchToClassicView: () -> Unit,
 ) {
@@ -788,6 +890,15 @@ private fun AccessibleStoresAndSettingsTab(
         item {
             Button(onClick = onTestSpeech, modifier = Modifier.fillMaxWidth()) {
                 Text("Test Speech Bridge")
+            }
+        }
+        if (speechTestStatus.isNotBlank()) {
+            item {
+                Text(
+                    text = speechTestStatus,
+                    style = MaterialTheme.typography.bodyMedium,
+                    modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
+                )
             }
         }
         item {

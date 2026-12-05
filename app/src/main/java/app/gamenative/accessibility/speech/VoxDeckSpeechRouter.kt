@@ -157,6 +157,17 @@ object VoxDeckSpeechRouter {
     @Volatile
     private var backTalkSpeech: BackTalkSpeechControl? = null
 
+    // Whether bindService accepted each request, and why the last attempt failed, so the
+    // speech test can say what is wrong instead of going silent.
+    @Volatile
+    private var sandFlyBindAccepted: Boolean = false
+
+    @Volatile
+    private var backTalkBindAccepted: Boolean = false
+
+    @Volatile
+    private var lastBindProblem: String? = null
+
     @Volatile
     private var tts: TextToSpeech? = null
 
@@ -200,6 +211,21 @@ object VoxDeckSpeechRouter {
             sandFlySpeech = null
             Timber.i("[VoxDeckSpeech] Disconnected from SandFly ISpeechControl")
         }
+
+        override fun onBindingDied(name: ComponentName?) {
+            sandFlySpeech = null
+            sandFlyBindAccepted = false
+            lastBindProblem = "the connection to SandFly ended"
+            Timber.w("[VoxDeckSpeech] SandFly binding died")
+            appContext?.let { runCatching { it.unbindService(this) } }
+        }
+
+        override fun onNullBinding(name: ComponentName?) {
+            sandFlyBindAccepted = false
+            lastBindProblem = "SandFly refused the connection"
+            Timber.w("[VoxDeckSpeech] SandFly returned a null binding")
+            appContext?.let { runCatching { it.unbindService(this) } }
+        }
     }
 
     private val backTalkConnection = object : ServiceConnection {
@@ -211,6 +237,21 @@ object VoxDeckSpeechRouter {
         override fun onServiceDisconnected(name: ComponentName?) {
             backTalkSpeech = null
             Timber.i("[VoxDeckSpeech] Disconnected from BackTalk ISpeechControl")
+        }
+
+        override fun onBindingDied(name: ComponentName?) {
+            backTalkSpeech = null
+            backTalkBindAccepted = false
+            lastBindProblem = "the connection to Backtalk ended"
+            Timber.w("[VoxDeckSpeech] BackTalk binding died")
+            appContext?.let { runCatching { it.unbindService(this) } }
+        }
+
+        override fun onNullBinding(name: ComponentName?) {
+            backTalkBindAccepted = false
+            lastBindProblem = "Backtalk refused the connection"
+            Timber.w("[VoxDeckSpeech] BackTalk returned a null binding")
+            appContext?.let { runCatching { it.unbindService(this) } }
         }
     }
 
@@ -251,22 +292,72 @@ object VoxDeckSpeechRouter {
     }
 
     private fun bindScreenReaderSpeech(ctx: Context) {
-        val sandFlyBound = try {
+        lastBindProblem = null
+        sandFlyBindAccepted = try {
             val intent = Intent(SANDFLY_SPEECH_ACTION).setPackage(SANDFLY_PACKAGE)
             ctx.bindService(intent, sandFlyConnection, Context.BIND_AUTO_CREATE)
         } catch (e: Exception) {
             Timber.d(e, "[VoxDeckSpeech] SandFly bindService unavailable")
             false
         }
+        // A refused bindService still holds the connection, so release it before trying again.
+        if (!sandFlyBindAccepted) runCatching { ctx.unbindService(sandFlyConnection) }
 
-        if (!sandFlyBound) {
-            try {
+        if (!sandFlyBindAccepted) {
+            backTalkBindAccepted = try {
                 val intent = Intent(BACKTALK_SPEECH_ACTION).setPackage(BACKTALK_PACKAGE)
-                ctx.bindService(intent, backTalkConnection, Context.BIND_AUTO_CREATE)
+                ctx.bindService(intent, backTalkConnection, Context.BIND_AUTO_CREATE).also { ok ->
+                    if (!ok) lastBindProblem = "Backtalk isn't installed, or this version can't take speech from apps"
+                }
+            } catch (e: SecurityException) {
+                Timber.w(e, "[VoxDeckSpeech] BackTalk refused the bind")
+                lastBindProblem = "Android blocked the connection because VoxDeck lacks Backtalk's speak permission"
+                false
             } catch (e: Exception) {
-                Timber.d(e, "[VoxDeckSpeech] BackTalk bindService unavailable")
+                Timber.w(e, "[VoxDeckSpeech] BackTalk bindService unavailable")
+                lastBindProblem = "connecting to Backtalk failed: ${e.javaClass.simpleName}"
+                false
             }
+            if (!backTalkBindAccepted) runCatching { ctx.unbindService(backTalkConnection) }
         }
+    }
+
+    /**
+     * Binds again when no screen reader speech service is connected or connecting, for example
+     * after Backtalk was installed, updated or restarted while VoxDeck was running.
+     */
+    @Synchronized
+    fun reconnectIfNeeded(context: Context) {
+        init(context)
+        val ctx = appContext ?: return
+        if (sandFlySpeech != null || backTalkSpeech != null) return
+        if (sandFlyBindAccepted || backTalkBindAccepted) return
+        bindScreenReaderSpeech(ctx)
+    }
+
+    /** A plain-language account of where game speech will go, for the speech test. */
+    fun describeStatus(): String {
+        val ttsPart = if (ttsReady && tts != null) {
+            "An Android speech engine is available as a fallback."
+        } else {
+            "No Android speech engine is set up, so there is no fallback voice."
+        }
+        val main = when {
+            preferredBackend == PreferredBackend.ANDROID_TTS ->
+                if (ttsReady && tts != null) {
+                    "Game speech is set to use the Android speech engine directly."
+                } else {
+                    "Game speech is set to use the Android speech engine directly, but none is set up, so game speech will be silent."
+                }
+            sandFlySpeech != null -> "Connected to SandFly. Game speech goes through SandFly."
+            backTalkSpeech != null ->
+                "Connected to Backtalk. A test message was sent to Backtalk. If you didn't hear it, " +
+                    "open Backtalk's settings, turn on Let other apps speak, and allow VoxDeck in its Apps list. " +
+                    "Backtalk also stays silent while the phone is locked."
+            sandFlyBindAccepted || backTalkBindAccepted -> "Still connecting to the screen reader. Try the test again in a moment."
+            else -> "Not connected to Backtalk or SandFly" + (lastBindProblem?.let { ": $it." } ?: ".")
+        }
+        return "$main $ttsPart"
     }
 
     private fun initAndroidTts(ctx: Context) {
