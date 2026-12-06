@@ -5578,6 +5578,13 @@ private fun getWineStartCommand(
         }
 
         if (ContainerUtils.isAbsoluteWindowsPath(executablePath)) {
+            // A game installed into the prefix (for example by an Audiogame Manager installer):
+            // start it in its own folder, as Windows shortcuts do, so it finds its data files.
+            if (executablePath[0].equals('C', ignoreCase = true)) {
+                val relDir = executablePath.substring(3).replace('\\', '/').substringBeforeLast('/', "")
+                val hostDir = File(container.rootDir, ".wine/drive_c/$relDir")
+                if (hostDir.isDirectory) guestProgramLauncherComponent.workingDir = hostDir
+            }
             return "winhandler.exe \"$executablePath\""
         }
 

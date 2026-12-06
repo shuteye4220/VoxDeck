@@ -2774,6 +2774,15 @@ fun preLaunchApp(
 
         // When "Open container" is used we boot to desktop/file manager only — skip executable check
         if (!bootToContainer) {
+            // Audiogame Manager games that ship as an installer: install silently on first launch,
+            // then start the installed game on the next one.
+            if (gameSource == GameSource.CUSTOM_GAME) {
+                kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                    app.gamenative.accessibility.agm.AudiogameSetupRunner.prepareLaunch(context, container)
+                }?.let { message ->
+                    app.gamenative.accessibility.speech.VoxDeckSpeechRouter.announce(message)
+                }
+            }
             // Verify we have a launch executable for all platforms before proceeding (fail fast, avoid black screen)
             val effectiveExe = when (gameSource) {
                 GameSource.STEAM -> SteamService.getLaunchExecutable(appId, container)
