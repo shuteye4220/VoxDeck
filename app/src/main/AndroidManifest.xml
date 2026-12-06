@@ -44,6 +44,11 @@
         <package android:name="io.github.aaron_gh.sandfly" />
         <package android:name="fyi.quin.backtalk" />
         <package android:name="com.google.android.marvin.talkback" />
+        <!-- Lets Android TextToSpeech see the installed speech engines; without it, apps that
+             target Android 11+ get no engine and "Android TTS" game speech can't start. -->
+        <intent>
+            <action android:name="android.intent.action.TTS_SERVICE" />
+        </intent>
         <intent>
             <action android:name="io.github.aaron_gh.sandfly.action.SPEECH_CONTROL" />
         </intent>
