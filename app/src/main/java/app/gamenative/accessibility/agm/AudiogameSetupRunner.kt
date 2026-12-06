@@ -54,15 +54,24 @@ object AudiogameSetupRunner {
 
         val current = container.executablePath.replace('/', '\\').trim().removePrefix("A:\\").removePrefix("a:\\")
         val pointsAtInstaller = current.isEmpty() || current.equals(installer.name, ignoreCase = true)
-        if (!pointsAtInstaller) return null
+        val pointsAtGame = current.endsWith("\\" + recipe.launcherExe.replace('/', '\\').substringAfterLast('\\'), ignoreCase = true) ||
+            current.equals(recipe.launcherExe.replace('/', '\\').substringAfterLast('\\'), ignoreCase = true)
+        if (!pointsAtInstaller && !pointsAtGame) return null
 
-        val installedExe = findInstalledGame(container, gameDir, recipe, installer)
-        if (installedExe != null) {
-            container.executablePath = installedExe
-            container.execArgs = ""
-            container.saveData()
-            Timber.i("[VoxDeckAGM] %s is installed; launching %s", recipe.id, installedExe)
-            return "${recipe.name} is installed. Starting the game."
+        val installed = findInstalledGame(container, gameDir, recipe, installer)
+        if (installed != null) {
+            // The installer put the game outside the game folder, where its bundled
+            // nvdaControllerClient/Tolk DLLs were never swapped for VoxDeck's speech bridge, and
+            // a DLL beside the game wins over the bridge in system32. Swap them in its own folder.
+            installed.hostFile.parentFile?.let { AudiogameInstaller.patchBundledSpeechDlls(context, it) }
+            if (container.executablePath != installed.exePath || container.execArgs.isNotEmpty()) {
+                container.executablePath = installed.exePath
+                container.execArgs = ""
+                container.saveData()
+                Timber.i("[VoxDeckAGM] %s is installed; launching %s", recipe.id, installed.exePath)
+                return "${recipe.name} is installed. Starting the game."
+            }
+            return null
         }
 
         val args = silentArgsFor(recipe, installer) ?: run {
@@ -82,7 +91,9 @@ object AudiogameSetupRunner {
      * The installed game's executable as VoxDeck stores it: an absolute C: path inside the Wine
      * prefix, or a path relative to the game folder (A:). Null when it isn't installed yet.
      */
-    private fun findInstalledGame(container: Container, gameDir: File, recipe: AudiogameRecipe, installer: File): String? {
+    private class InstalledGame(val exePath: String, val hostFile: File)
+
+    private fun findInstalledGame(container: Container, gameDir: File, recipe: AudiogameRecipe, installer: File): InstalledGame? {
         val launcher = recipe.launcherExe.trim().replace('/', '\\')
         if (!launcher.endsWith(".exe", ignoreCase = true)) return null
 
@@ -94,7 +105,7 @@ object AudiogameSetupRunner {
             if (found?.isFile == true) {
                 // Use the names as they are on disk, so the launcher can also find the game's folder.
                 val onDisk = driveC.canonicalFile.toPath().relativize(found.canonicalFile.toPath())
-                return "C:\\" + onDisk.joinToString("\\")
+                return InstalledGame("C:\\" + onDisk.joinToString("\\"), found)
             }
         }
 
@@ -103,7 +114,7 @@ object AudiogameSetupRunner {
         val rootPath = gameDir.canonicalFile.toPath()
         return gameDir.walkTopDown().maxDepth(5)
             .firstOrNull { it.isFile && it.name.equals(exeName, ignoreCase = true) && it.canonicalFile != installer.canonicalFile }
-            ?.let { rootPath.relativize(it.canonicalFile.toPath()).toString().replace('/', '\\') }
+            ?.let { InstalledGame(rootPath.relativize(it.canonicalFile.toPath()).toString().replace('/', '\\'), it) }
     }
 
     /** Follows [segments] below [base], matching each name without regard to case, as Windows does. */
