@@ -35,26 +35,34 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
+import app.gamenative.accessibility.ocr.VoxDeckScreenText
 import app.gamenative.accessibility.speech.VoxDeckSpeechBridgeServer
 import app.gamenative.accessibility.speech.VoxDeckSpeechRouter
 import com.winlator.xserver.XKeycode
 import com.winlator.xserver.XServer
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 
 /**
  * Accessible overlay mounted on top of XServerScreen whenever a game is running.
@@ -96,6 +104,23 @@ fun VoxDeckGameOverlay(
     var showTextDialog by remember { mutableStateOf(false) }
     var showHistoryDialog by remember { mutableStateOf(false) }
     var showHelpDialog by remember { mutableStateOf(false) }
+    var showScreenTextDialog by remember { mutableStateOf(false) }
+    var screenTextBusy by remember { mutableStateOf(false) }
+    var screenTextResult by remember { mutableStateOf<VoxDeckScreenText.Result?>(null) }
+    val hostView = LocalView.current
+    val scope = rememberCoroutineScope()
+    // Captures the game surface (never VoxDeck's overlay) and recognises its text, then shows it.
+    val readScreenText: () -> Unit = {
+        if (!screenTextBusy) {
+            screenTextBusy = true
+            screenTextResult = null
+            showScreenTextDialog = true
+            scope.launch {
+                screenTextResult = VoxDeckScreenText.read(hostView)
+                screenTextBusy = false
+            }
+        }
+    }
 
     val keySink = remember(xServerProvider) {
         VoxDeckXServerKeySink(
@@ -117,7 +142,8 @@ fun VoxDeckGameOverlay(
         !pauseDialogVisible &&
         !showTextDialog &&
         !showHistoryDialog &&
-        !showHelpDialog
+        !showHelpDialog &&
+        !showScreenTextDialog
 
     DisposableEffect(context) {
         VoxDeckSpeechRouter.init(context)
@@ -175,6 +201,19 @@ fun VoxDeckGameOverlay(
                     ) {
                         Text(
                             text = "Type Text",
+                            color = Color.White,
+                            modifier = Modifier.clearAndSetSemantics {},
+                        )
+                    }
+
+                    TextButton(
+                        onClick = readScreenText,
+                        modifier = Modifier.semantics {
+                            contentDescription = "Read screen text"
+                        },
+                    ) {
+                        Text(
+                            text = "Read Screen",
                             color = Color.White,
                             modifier = Modifier.clearAndSetSemantics {},
                         )
@@ -256,6 +295,10 @@ fun VoxDeckGameOverlay(
                 setPauseDialogVisible(false)
                 showHelpDialog = true
             },
+            onReadScreenText = {
+                setPauseDialogVisible(false)
+                readScreenText()
+            },
             onTestSpeech = {
                 val backend = VoxDeckSpeechRouter.activeBackend().name
                 val port = VoxDeckSpeechBridgeServer.activePort
@@ -304,6 +347,15 @@ fun VoxDeckGameOverlay(
         )
     }
 
+    if (showScreenTextDialog) {
+        VoxDeckScreenTextDialog(
+            busy = screenTextBusy,
+            result = screenTextResult,
+            onReadAgain = readScreenText,
+            onDismiss = { showScreenTextDialog = false },
+        )
+    }
+
     if (showHelpDialog) {
         app.gamenative.accessibility.ui.VoxDeckHelpDialog(
             onDismiss = { showHelpDialog = false },
@@ -324,6 +376,7 @@ private fun VoxDeckPauseDialog(
     onRepeatSpeech: () -> Unit,
     onOpenHistory: () -> Unit,
     onOpenHelp: () -> Unit,
+    onReadScreenText: () -> Unit,
     onTestSpeech: () -> Unit,
     onOpenGameNativeMenu: () -> Unit,
     onToggleOverlay: () -> Unit,
@@ -358,6 +411,9 @@ private fun VoxDeckPauseDialog(
                 }
                 Button(onClick = onOpenTextEntry, modifier = Modifier.fillMaxWidth()) {
                     Text("Type Text to Game")
+                }
+                Button(onClick = onReadScreenText, modifier = Modifier.fillMaxWidth()) {
+                    Text("Read Screen Text")
                 }
                 OutlinedButton(onClick = onToggleSpeechBackend, modifier = Modifier.fillMaxWidth()) {
                     Text("Speech: ${preferredBackend.label}")
@@ -508,6 +564,74 @@ private fun VoxDeckSpeechHistoryDialog(
         confirmButton = {
             TextButton(onClick = onDismiss) {
                 Text("Close")
+            }
+        },
+    )
+}
+
+@Composable
+private fun VoxDeckScreenTextDialog(
+    busy: Boolean,
+    result: VoxDeckScreenText.Result?,
+    onReadAgain: () -> Unit,
+    onDismiss: () -> Unit,
+) {
+    val clipboard = LocalClipboardManager.current
+    val lines = (result as? VoxDeckScreenText.Result.Text)?.lines.orEmpty()
+    val status = when {
+        busy || result == null -> "Reading screen…"
+        result is VoxDeckScreenText.Result.Failed -> result.reason
+        lines.isEmpty() -> "No text found on the screen."
+        lines.size == 1 -> "Found 1 line."
+        else -> "Found ${lines.size} lines."
+    }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = {
+            Text(
+                text = "Screen Text",
+                modifier = Modifier.semantics { heading() },
+            )
+        },
+        text = {
+            Column(
+                verticalArrangement = Arrangement.spacedBy(6.dp),
+                modifier = Modifier.verticalScroll(rememberScrollState()),
+            ) {
+                // Read by the screen reader as soon as it changes, so the result is announced.
+                Text(
+                    text = status,
+                    style = MaterialTheme.typography.bodyMedium,
+                    modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
+                )
+                // One item per line, so the screen reader can move through the text line by line.
+                lines.forEach { line ->
+                    Text(text = line, style = MaterialTheme.typography.bodyLarge)
+                }
+                if (lines.isNotEmpty()) {
+                    OutlinedButton(
+                        onClick = {
+                            clipboard.setText(AnnotatedString(lines.joinToString("\n")))
+                            VoxDeckSpeechRouter.announce("Copied screen text")
+                        },
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        Text("Copy All Text")
+                    }
+                }
+                OutlinedButton(
+                    onClick = onReadAgain,
+                    enabled = !busy,
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Text("Read Again")
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = onDismiss) {
+                Text("Back to Game")
             }
         },
     )

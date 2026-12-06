@@ -449,6 +449,8 @@ dependencies {
     implementation("androidx.browser:browser:1.8.0")
     implementation("com.revenuecat.purchases:purchases:10.15.1")
     implementation("androidx.documentfile:documentfile:1.0.1")
+    // On-device text recognition for Read Screen Text (bundled model: no network or Play services).
+    implementation("com.google.mlkit:text-recognition:16.0.1")
 
     // JavaSteam
     val localBuild = false // Change to 'true' needed when building JavaSteam manually
