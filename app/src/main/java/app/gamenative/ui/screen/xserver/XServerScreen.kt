@@ -4690,7 +4690,10 @@ private fun setupXEnvironment(
         envVars.put(
             "WINEDEBUG",
             if (enableWineDebug && wineDebugChannels.isNotEmpty())
-                "+" + wineDebugChannels.replace(",", ",+")
+                // debugstr carries OutputDebugString, which VoxDeck's speech bridge uses for its
+                // diagnostics, so it's always on when Wine logging is.
+                "+" + (wineDebugChannels.split(',').map { it.trim() }.filter { it.isNotEmpty() } + "debugstr")
+                    .distinct().joinToString(",+")
             else
                 "-all",
         )

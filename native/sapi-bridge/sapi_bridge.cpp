@@ -119,6 +119,7 @@ constexpr DispName kInfoNames[] = {
     {L"Count", DISPID_VICount}, {L"Item", DISPID_VIItem}, {L"GetDescription", DISPID_VIGetDescription},
     {L"Id", DISPID_VIId}, {L"GetAttribute", DISPID_VIGetAttribute}, {L"RunningState", DISPID_VIRunningState},
     {L"CurrentStreamNumber", DISPID_VIStreamNumber}, {L"LastStreamNumberQueued", DISPID_VIStreamNumber},
+    {L"_NewEnum", DISPID_NEWENUM},
 };
 
 // ISpeechBaseStream / ISpeechMemoryStream / ISpeechAudioFormat DISPIDs
@@ -995,6 +996,9 @@ private:
     VoxDeckAudioFormat *m_format = nullptr;
 };
 
+/** `For Each` support for the token list. Defined below. */
+IUnknown *new_voice_enum(ULONG position);
+
 /**
  * Late-bound stand-in for what SpVoice hands out but VoxDeck doesn't model: the voice token
  * (Voice, Item), the token list (GetVoices: one voice) and the voice status (Status). The game
@@ -1039,7 +1043,12 @@ public:
             }
             case DISPID_VIRunningState: set_long(result, 1); return S_OK; // SRSEDone
             case DISPID_VIStreamNumber: set_long(result, 0); return S_OK;
-            case DISPID_NEWENUM: return DISP_E_MEMBERNOTFOUND;
+            case DISPID_NEWENUM:
+                if (result) {
+                    result->punkVal = new_voice_enum(0);
+                    if (result->punkVal) result->vt = VT_UNKNOWN;
+                }
+                return S_OK;
             default: return S_OK;
         }
     }
@@ -1049,6 +1058,64 @@ private:
 };
 
 IDispatch *new_voice_info() { return new (std::nothrow) VoxDeckVoiceInfo(); }
+
+/** Enumerates the single stand-in voice, for `For Each token In voice.GetVoices()`. */
+class VoxDeckVoiceEnum final : public IEnumVARIANT {
+public:
+    explicit VoxDeckVoiceEnum(ULONG position) : m_ref(1), m_pos(position) { InterlockedIncrement(&g_moduleRefs); }
+    ~VoxDeckVoiceEnum() { InterlockedDecrement(&g_moduleRefs); }
+
+    HRESULT STDMETHODCALLTYPE QueryInterface(REFIID riid, void **ppv) override {
+        if (!ppv) return E_POINTER;
+        *ppv = nullptr;
+        if (IsEqualIID(riid, IID_IUnknown) || IsEqualIID(riid, IID_IEnumVARIANT)) {
+            *ppv = static_cast<IEnumVARIANT *>(this);
+            AddRef();
+            return S_OK;
+        }
+        return E_NOINTERFACE;
+    }
+    ULONG STDMETHODCALLTYPE AddRef() override { return static_cast<ULONG>(InterlockedIncrement(&m_ref)); }
+    ULONG STDMETHODCALLTYPE Release() override {
+        ULONG r = static_cast<ULONG>(InterlockedDecrement(&m_ref));
+        if (r == 0) delete this;
+        return r;
+    }
+    HRESULT STDMETHODCALLTYPE Next(ULONG count, VARIANT *items, ULONG *fetched) override {
+        ULONG n = 0;
+        if (items) {
+            while (n < count && m_pos < kCount) {
+                VariantInit(&items[n]);
+                IDispatch *token = new_voice_info();
+                if (!token) break;
+                items[n].vt = VT_DISPATCH;
+                items[n].pdispVal = token;
+                ++n;
+                ++m_pos;
+            }
+        }
+        if (fetched) *fetched = n;
+        return n == count ? S_OK : S_FALSE;
+    }
+    HRESULT STDMETHODCALLTYPE Skip(ULONG count) override {
+        const ULONG left = kCount - m_pos;
+        m_pos += (count < left) ? count : left;
+        return count <= left ? S_OK : S_FALSE;
+    }
+    HRESULT STDMETHODCALLTYPE Reset() override { m_pos = 0; return S_OK; }
+    HRESULT STDMETHODCALLTYPE Clone(IEnumVARIANT **out) override {
+        if (!out) return E_POINTER;
+        *out = new (std::nothrow) VoxDeckVoiceEnum(m_pos);
+        return *out ? S_OK : E_OUTOFMEMORY;
+    }
+
+private:
+    static constexpr ULONG kCount = 1;
+    LONG m_ref;
+    ULONG m_pos;
+};
+
+IUnknown *new_voice_enum(ULONG position) { return new (std::nothrow) VoxDeckVoiceEnum(position); }
 
 template <typename Product>
 class VoxDeckClassFactory final : public IClassFactory {
