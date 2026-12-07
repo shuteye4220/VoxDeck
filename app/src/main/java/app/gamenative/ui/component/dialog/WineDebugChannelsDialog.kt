@@ -35,7 +35,7 @@ private val CHANNEL_PRESETS: List<Pair<String, List<String>>> = listOf(
     "Audio" to listOf("err", "warn", "loaddll", "dsound", "mmdevapi", "pulse", "alsa", "winmm", "xaudio2", "dmusic"),
     "Display" to listOf("err", "warn", "loaddll", "x11drv", "d3d", "opengl"),
     "Crashes" to listOf("err", "warn", "loaddll", "seh", "module"),
-    "Speech" to listOf("err", "warn", "loaddll", "sapi", "ole"),
+    "Speech" to listOf("err", "warn", "loaddll", "sapi", "ole", "debugstr"),
     "Defaults" to listOf("warn", "err", "fixme", "loaddll"),
 )
 

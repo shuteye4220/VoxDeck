@@ -22,6 +22,8 @@
 #include <cstdlib>
 #include <cstring>
 #include <cmath>
+#include <cstdarg>
+#include <new>
 #include <string>
 
 namespace {
@@ -63,18 +65,61 @@ static const GUID IID_ISpeechAudioFormat_Local =
 constexpr DWORD SPF_PURGEBEFORESPEAK = (1u << 1);
 constexpr DWORD SPF_IS_XML = (1u << 3);
 
-// SAPI IDispatch DISPIDs
+// ISpeechVoice DISPIDs, as in SAPI's type library (sapiaut.idl). Callers built against that type
+// library use these numbers directly, without asking GetIDsOfNames.
+constexpr DISPID DISPID_SVStatus = 1;
+constexpr DISPID DISPID_SVVoice = 2;
+constexpr DISPID DISPID_SVAudioOutput = 3;
+constexpr DISPID DISPID_SVAudioOutputStream = 4;
+constexpr DISPID DISPID_SVRate = 5;
+constexpr DISPID DISPID_SVVolume = 6;
+constexpr DISPID DISPID_SVAllowFormatChanges = 7;
+constexpr DISPID DISPID_SVEventInterests = 8;
+constexpr DISPID DISPID_SVPriority = 9;
+constexpr DISPID DISPID_SVAlertBoundary = 10;
+constexpr DISPID DISPID_SVSyncSpeakTimeout = 11;
 constexpr DISPID DISPID_SVSpeak = 12;
-constexpr DISPID DISPID_SVRate = 4;
-constexpr DISPID DISPID_SVVolume = 5;
-constexpr DISPID DISPID_SVPause = 17;
-constexpr DISPID DISPID_SVResume = 18;
-constexpr DISPID DISPID_SVSkip = 19;
-constexpr DISPID DISPID_SVWaitUntilDone = 25;
+constexpr DISPID DISPID_SVSpeakStream = 13;
+constexpr DISPID DISPID_SVPause = 14;
+constexpr DISPID DISPID_SVResume = 15;
+constexpr DISPID DISPID_SVSkip = 16;
+constexpr DISPID DISPID_SVGetVoices = 17;
+constexpr DISPID DISPID_SVGetAudioOutputs = 18;
+constexpr DISPID DISPID_SVWaitUntilDone = 19;
+constexpr DISPID DISPID_SVSpeakCompleteEvent = 20;
+constexpr DISPID DISPID_SVIsUISupported = 21;
+constexpr DISPID DISPID_SVDisplayUI = 22;
 // Members VoxDeck doesn't model. Accepting them (instead of failing the whole script call) lets
 // games that set up voices, audio formats or output streams carry on to Speak.
-constexpr DISPID DISPID_SVAudioOutputStream = 1001;
 constexpr DISPID DISPID_VoxDeckIgnored = 1999;
+
+struct DispName { const wchar_t *name; DISPID id; };
+constexpr DispName kVoiceNames[] = {
+    {L"Status", DISPID_SVStatus}, {L"Voice", DISPID_SVVoice}, {L"AudioOutput", DISPID_SVAudioOutput},
+    {L"AudioOutputStream", DISPID_SVAudioOutputStream}, {L"Rate", DISPID_SVRate}, {L"Volume", DISPID_SVVolume},
+    {L"AllowAudioOutputFormatChangesOnNextSet", DISPID_SVAllowFormatChanges},
+    {L"EventInterests", DISPID_SVEventInterests}, {L"Priority", DISPID_SVPriority},
+    {L"AlertBoundary", DISPID_SVAlertBoundary}, {L"SynchronousSpeakTimeout", DISPID_SVSyncSpeakTimeout},
+    {L"Speak", DISPID_SVSpeak}, {L"SpeakStream", DISPID_SVSpeakStream}, {L"Pause", DISPID_SVPause},
+    {L"Resume", DISPID_SVResume}, {L"Skip", DISPID_SVSkip}, {L"GetVoices", DISPID_SVGetVoices},
+    {L"GetAudioOutputs", DISPID_SVGetAudioOutputs}, {L"WaitUntilDone", DISPID_SVWaitUntilDone},
+    {L"SpeakCompleteEvent", DISPID_SVSpeakCompleteEvent}, {L"IsUISupported", DISPID_SVIsUISupported},
+    {L"DisplayUI", DISPID_SVDisplayUI},
+};
+
+// Stand-in voice token / token list / voice status (late-bound only)
+constexpr DISPID DISPID_VICount = 1;
+constexpr DISPID DISPID_VIItem = 2;
+constexpr DISPID DISPID_VIGetDescription = 3;
+constexpr DISPID DISPID_VIId = 4;
+constexpr DISPID DISPID_VIGetAttribute = 5;
+constexpr DISPID DISPID_VIRunningState = 6;
+constexpr DISPID DISPID_VIStreamNumber = 7;
+constexpr DispName kInfoNames[] = {
+    {L"Count", DISPID_VICount}, {L"Item", DISPID_VIItem}, {L"GetDescription", DISPID_VIGetDescription},
+    {L"Id", DISPID_VIId}, {L"GetAttribute", DISPID_VIGetAttribute}, {L"RunningState", DISPID_VIRunningState},
+    {L"CurrentStreamNumber", DISPID_VIStreamNumber}, {L"LastStreamNumberQueued", DISPID_VIStreamNumber},
+};
 
 // ISpeechBaseStream / ISpeechMemoryStream / ISpeechAudioFormat DISPIDs
 constexpr DISPID DISPID_SBSFormat = 1;
@@ -107,6 +152,18 @@ void load_config() {
     if (n == 0 || n >= sizeof(g_token)) g_token[0] = '\0';
 }
 
+// Diagnostics for the Wine log (channel "debugstr"). Capped so a chatty game can't flood the log.
+LONG g_traceBudget = 300;
+void trace(const char *fmt, ...) {
+    if (InterlockedDecrement(&g_traceBudget) < 0) return;
+    char buf[400];
+    va_list ap;
+    va_start(ap, fmt);
+    std::vsnprintf(buf, sizeof(buf), fmt, ap);
+    va_end(ap);
+    OutputDebugStringA(buf);
+}
+
 void close_socket_locked() {
     if (g_sock != INVALID_SOCKET) {
         closesocket(g_sock);
@@ -136,9 +193,12 @@ bool ensure_connected_locked() {
     addr.sin_port = htons(static_cast<unsigned short>(g_port));
     addr.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
     if (connect(s, reinterpret_cast<sockaddr *>(&addr), sizeof(addr)) != 0) {
+        trace("voxdeck-sapi: cannot reach VoxDeck speech on port %d (error %d, token %s)\n",
+              g_port, WSAGetLastError(), g_token[0] ? "set" : "missing");
         closesocket(s);
         return false;
     }
+    trace("voxdeck-sapi: connected to VoxDeck speech on port %d\n", g_port);
     g_sock = s;
     return true;
 }
@@ -195,6 +255,79 @@ std::string json_escape(const std::string &s) {
         }
     }
     return out;
+}
+
+/** COM name lookup shared by the stand-ins; unknown names map to DISPID_VoxDeckIgnored. */
+template <size_t N>
+HRESULT lookup_names(const char *who, const DispName (&table)[N], LPOLESTR *names, UINT count, DISPID *ids) {
+    if (!names || !ids || count == 0) return E_INVALIDARG;
+    for (UINT i = 0; i < count; ++i) ids[i] = DISPID_UNKNOWN;
+    ids[0] = DISPID_VoxDeckIgnored;
+    for (const DispName &entry : table) {
+        if (lstrcmpiW(names[0], entry.name) == 0) { ids[0] = entry.id; break; }
+    }
+    trace("voxdeck-sapi: %s.%s%s\n", who, to_utf8(names[0]).c_str(),
+          ids[0] == DISPID_VoxDeckIgnored ? " (ignored)" : "");
+    return S_OK;
+}
+
+/** Positional argument `index` (0 = first) of an IDispatch call, or null when it wasn't passed. */
+VARIANT *dispatch_arg(DISPPARAMS *p, UINT index) {
+    if (!p || !p->rgvarg || p->cNamedArgs > p->cArgs) return nullptr;
+    const UINT positional = p->cArgs - p->cNamedArgs;
+    if (index >= positional) return nullptr;
+    VARIANT *v = &p->rgvarg[p->cArgs - 1 - index];
+    if (v->vt == VT_ERROR && v->scode == DISP_E_PARAMNOTFOUND) return nullptr; // omitted optional
+    return v;
+}
+
+/** The value of a property put (always rgvarg[0]). */
+VARIANT *put_value(DISPPARAMS *p) {
+    return (p && p->rgvarg && p->cArgs >= 1) ? &p->rgvarg[0] : nullptr;
+}
+
+/** Any number-like argument (VT_I2, VT_R8, by-reference, in a VARIANT, a numeric string) as a long. */
+bool arg_long(VARIANT *in, long &out) {
+    if (!in) return false;
+    VARIANT v;
+    VariantInit(&v);
+    if (FAILED(VariantChangeType(&v, in, 0, VT_I4))) return false;
+    out = v.lVal;
+    return true;
+}
+
+/** Any argument as text. `out` must be released with VariantClear. */
+bool arg_text(VARIANT *in, VARIANT &out) {
+    VariantInit(&out);
+    if (!in) return false;
+    return SUCCEEDED(VariantChangeType(&out, in, 0, VT_BSTR)) && out.vt == VT_BSTR;
+}
+
+/** An object argument (by value or by reference), AddRef'd, or null. */
+IUnknown *arg_object(VARIANT *in) {
+    if (!in) return nullptr;
+    VARIANT v;
+    VariantInit(&v);
+    if (FAILED(VariantCopyInd(&v, in))) return nullptr;
+    IUnknown *obj = nullptr;
+    if ((v.vt == VT_DISPATCH || v.vt == VT_UNKNOWN) && v.punkVal) {
+        obj = v.punkVal;
+        obj->AddRef();
+    }
+    VariantClear(&v);
+    return obj;
+}
+
+void set_long(VARIANT *res, long value) {
+    if (res) { res->vt = VT_I4; res->lVal = value; }
+}
+void set_bool(VARIANT *res, bool value) {
+    if (res) { res->vt = VT_BOOL; res->boolVal = value ? VARIANT_TRUE : VARIANT_FALSE; }
+}
+void set_text(VARIANT *res, const wchar_t *value) {
+    if (!res) return;
+    res->bstrVal = SysAllocString(value);
+    res->vt = res->bstrVal ? VT_BSTR : VT_EMPTY;
 }
 
 void bridge_speak(const wchar_t *wtext, DWORD flags, long sapiRate, unsigned short sapiVol) {
@@ -278,7 +411,47 @@ struct ISpVoiceBinary : public IUnknown {
     virtual HRESULT STDMETHODCALLTYPE DisplayUI(HWND, LPCWSTR, LPCWSTR, void *, ULONG) = 0;
 };
 
-class VoxDeckSpVoice final : public ISpVoiceBinary, public IDispatch {
+// Binary-compatible ISpeechVoice: the automation (dual) interface, vtable order from sapiaut.idl.
+// Names carry an sv_ prefix so they don't collide with ISpVoice's; only the order matters.
+struct ISpeechVoiceBinary : public IDispatch {
+    virtual HRESULT STDMETHODCALLTYPE sv_get_Status(IDispatch **) = 0;
+    virtual HRESULT STDMETHODCALLTYPE sv_get_Voice(IDispatch **) = 0;
+    virtual HRESULT STDMETHODCALLTYPE sv_putref_Voice(IDispatch *) = 0;
+    virtual HRESULT STDMETHODCALLTYPE sv_get_AudioOutput(IDispatch **) = 0;
+    virtual HRESULT STDMETHODCALLTYPE sv_putref_AudioOutput(IDispatch *) = 0;
+    virtual HRESULT STDMETHODCALLTYPE sv_get_AudioOutputStream(IDispatch **) = 0;
+    virtual HRESULT STDMETHODCALLTYPE sv_putref_AudioOutputStream(IDispatch *) = 0;
+    virtual HRESULT STDMETHODCALLTYPE sv_get_Rate(long *) = 0;
+    virtual HRESULT STDMETHODCALLTYPE sv_put_Rate(long) = 0;
+    virtual HRESULT STDMETHODCALLTYPE sv_get_Volume(long *) = 0;
+    virtual HRESULT STDMETHODCALLTYPE sv_put_Volume(long) = 0;
+    virtual HRESULT STDMETHODCALLTYPE sv_put_AllowFormatChanges(VARIANT_BOOL) = 0;
+    virtual HRESULT STDMETHODCALLTYPE sv_get_AllowFormatChanges(VARIANT_BOOL *) = 0;
+    virtual HRESULT STDMETHODCALLTYPE sv_get_EventInterests(long *) = 0;
+    virtual HRESULT STDMETHODCALLTYPE sv_put_EventInterests(long) = 0;
+    virtual HRESULT STDMETHODCALLTYPE sv_put_Priority(long) = 0;
+    virtual HRESULT STDMETHODCALLTYPE sv_get_Priority(long *) = 0;
+    virtual HRESULT STDMETHODCALLTYPE sv_put_AlertBoundary(long) = 0;
+    virtual HRESULT STDMETHODCALLTYPE sv_get_AlertBoundary(long *) = 0;
+    virtual HRESULT STDMETHODCALLTYPE sv_put_SyncSpeakTimeout(long) = 0;
+    virtual HRESULT STDMETHODCALLTYPE sv_get_SyncSpeakTimeout(long *) = 0;
+    virtual HRESULT STDMETHODCALLTYPE sv_Speak(BSTR, long, long *) = 0;
+    virtual HRESULT STDMETHODCALLTYPE sv_SpeakStream(IDispatch *, long, long *) = 0;
+    virtual HRESULT STDMETHODCALLTYPE sv_Pause() = 0;
+    virtual HRESULT STDMETHODCALLTYPE sv_Resume() = 0;
+    virtual HRESULT STDMETHODCALLTYPE sv_Skip(BSTR, long, long *) = 0;
+    virtual HRESULT STDMETHODCALLTYPE sv_GetVoices(BSTR, BSTR, IDispatch **) = 0;
+    virtual HRESULT STDMETHODCALLTYPE sv_GetAudioOutputs(BSTR, BSTR, IDispatch **) = 0;
+    virtual HRESULT STDMETHODCALLTYPE sv_WaitUntilDone(long, VARIANT_BOOL *) = 0;
+    virtual HRESULT STDMETHODCALLTYPE sv_SpeakCompleteEvent(long *) = 0;
+    virtual HRESULT STDMETHODCALLTYPE sv_IsUISupported(BSTR, const VARIANT *, VARIANT_BOOL *) = 0;
+    virtual HRESULT STDMETHODCALLTYPE sv_DisplayUI(long, BSTR, BSTR, const VARIANT *) = 0;
+};
+
+/** Late-bound stand-in for voice tokens, token lists and voice status. Defined further down. */
+IDispatch *new_voice_info();
+
+class VoxDeckSpVoice final : public ISpVoiceBinary, public ISpeechVoiceBinary {
 public:
     VoxDeckSpVoice() : m_ref(1), m_rate(0), m_volume(100), m_priority(0), m_timeout(10000), m_streamNum(0), m_outputStream(nullptr) {
         InterlockedIncrement(&g_moduleRefs);
@@ -304,7 +477,7 @@ public:
             return S_OK;
         }
         if (IsEqualIID(riid, IID_IDispatch) || IsEqualIID(riid, IID_ISpeechVoice_Local)) {
-            *ppv = static_cast<IDispatch *>(this);
+            *ppv = static_cast<ISpeechVoiceBinary *>(this);
             AddRef();
             return S_OK;
         }
@@ -374,7 +547,7 @@ public:
 
     HRESULT STDMETHODCALLTYPE GetStatus(void *pStatus, LPWSTR *ppszLastBookmark) override {
         if (pStatus) {
-            std::memset(pStatus, 0, 56);
+            std::memset(pStatus, 0, 52); // sizeof(SPVOICESTATUS)
             // dwRunningState = SPRS_DONE (1) at offset 12
             uint32_t *fields = reinterpret_cast<uint32_t *>(pStatus);
             fields[0] = static_cast<uint32_t>(m_streamNum);
@@ -413,7 +586,76 @@ public:
     }
     HRESULT STDMETHODCALLTYPE DisplayUI(HWND, LPCWSTR, LPCWSTR, void *, ULONG) override { return S_OK; }
 
-    // IDispatch (supports VB6 / BGT / Scripting CreateObject("SAPI.SpVoice"))
+    // ISpeechVoice, early-bound. Objects VoxDeck can't give a real vtable for return E_NOTIMPL
+    // rather than an object the caller would crash on.
+    HRESULT STDMETHODCALLTYPE sv_get_Status(IDispatch **o) override { if (o) *o = nullptr; return E_NOTIMPL; }
+    HRESULT STDMETHODCALLTYPE sv_get_Voice(IDispatch **o) override { if (o) *o = nullptr; return E_NOTIMPL; }
+    HRESULT STDMETHODCALLTYPE sv_putref_Voice(IDispatch *) override { return S_OK; }
+    HRESULT STDMETHODCALLTYPE sv_get_AudioOutput(IDispatch **o) override { if (o) *o = nullptr; return E_NOTIMPL; }
+    HRESULT STDMETHODCALLTYPE sv_putref_AudioOutput(IDispatch *) override { return S_OK; }
+    HRESULT STDMETHODCALLTYPE sv_get_AudioOutputStream(IDispatch **o) override {
+        if (!o) return E_POINTER;
+        *o = nullptr;
+        if (m_outputStream) m_outputStream->QueryInterface(IID_IDispatch, reinterpret_cast<void **>(o));
+        return S_OK;
+    }
+    HRESULT STDMETHODCALLTYPE sv_putref_AudioOutputStream(IDispatch *stream) override {
+        // Games point output at a memory stream to play the audio themselves. VoxDeck sends the
+        // text to the screen reader instead, so the stream is only kept for reads.
+        if (stream) stream->AddRef();
+        if (m_outputStream) m_outputStream->Release();
+        m_outputStream = stream;
+        return S_OK;
+    }
+    HRESULT STDMETHODCALLTYPE sv_get_Rate(long *r) override { return GetRate(r); }
+    HRESULT STDMETHODCALLTYPE sv_put_Rate(long r) override { return SetRate(r); }
+    HRESULT STDMETHODCALLTYPE sv_get_Volume(long *v) override { if (v) *v = m_volume; return S_OK; }
+    HRESULT STDMETHODCALLTYPE sv_put_Volume(long v) override {
+        return SetVolume(static_cast<USHORT>(v < 0 ? 0 : (v > 100 ? 100 : v)));
+    }
+    HRESULT STDMETHODCALLTYPE sv_put_AllowFormatChanges(VARIANT_BOOL) override { return S_OK; }
+    HRESULT STDMETHODCALLTYPE sv_get_AllowFormatChanges(VARIANT_BOOL *a) override { if (a) *a = VARIANT_TRUE; return S_OK; }
+    HRESULT STDMETHODCALLTYPE sv_get_EventInterests(long *e) override { if (e) *e = m_eventInterests; return S_OK; }
+    HRESULT STDMETHODCALLTYPE sv_put_EventInterests(long e) override { m_eventInterests = e; return S_OK; }
+    HRESULT STDMETHODCALLTYPE sv_put_Priority(long p) override { m_priority = static_cast<int>(p); return S_OK; }
+    HRESULT STDMETHODCALLTYPE sv_get_Priority(long *p) override { if (p) *p = m_priority; return S_OK; }
+    HRESULT STDMETHODCALLTYPE sv_put_AlertBoundary(long b) override { m_alertBoundary = b; return S_OK; }
+    HRESULT STDMETHODCALLTYPE sv_get_AlertBoundary(long *b) override { if (b) *b = m_alertBoundary; return S_OK; }
+    HRESULT STDMETHODCALLTYPE sv_put_SyncSpeakTimeout(long t) override { m_timeout = static_cast<ULONG>(t); return S_OK; }
+    HRESULT STDMETHODCALLTYPE sv_get_SyncSpeakTimeout(long *t) override { if (t) *t = static_cast<long>(m_timeout); return S_OK; }
+    HRESULT STDMETHODCALLTYPE sv_Speak(BSTR text, long flags, long *streamNum) override {
+        trace("voxdeck-sapi: Speak (early-bound), %u characters, flags %ld\n",
+              text ? static_cast<unsigned>(SysStringLen(text)) : 0u, flags);
+        ULONG n = 0;
+        Speak(text, static_cast<DWORD>(flags), &n);
+        if (streamNum) *streamNum = static_cast<long>(n);
+        return S_OK;
+    }
+    HRESULT STDMETHODCALLTYPE sv_SpeakStream(IDispatch *, long, long *streamNum) override {
+        ULONG n = 0;
+        SpeakStream(nullptr, 0, &n);
+        if (streamNum) *streamNum = static_cast<long>(n);
+        return S_OK;
+    }
+    HRESULT STDMETHODCALLTYPE sv_Pause() override { return Pause(); }
+    HRESULT STDMETHODCALLTYPE sv_Resume() override { return Resume(); }
+    HRESULT STDMETHODCALLTYPE sv_Skip(BSTR type, long items, long *skipped) override {
+        ULONG n = 0;
+        Skip(type, items, &n);
+        if (skipped) *skipped = static_cast<long>(n);
+        return S_OK;
+    }
+    HRESULT STDMETHODCALLTYPE sv_GetVoices(BSTR, BSTR, IDispatch **o) override { if (o) *o = nullptr; return E_NOTIMPL; }
+    HRESULT STDMETHODCALLTYPE sv_GetAudioOutputs(BSTR, BSTR, IDispatch **o) override { if (o) *o = nullptr; return E_NOTIMPL; }
+    HRESULT STDMETHODCALLTYPE sv_WaitUntilDone(long, VARIANT_BOOL *done) override { if (done) *done = VARIANT_TRUE; return S_OK; }
+    HRESULT STDMETHODCALLTYPE sv_SpeakCompleteEvent(long *h) override {
+        if (h) *h = static_cast<long>(reinterpret_cast<INT_PTR>(m_doneEvent));
+        return S_OK;
+    }
+    HRESULT STDMETHODCALLTYPE sv_IsUISupported(BSTR, const VARIANT *, VARIANT_BOOL *s) override { if (s) *s = VARIANT_FALSE; return S_OK; }
+    HRESULT STDMETHODCALLTYPE sv_DisplayUI(long, BSTR, BSTR, const VARIANT *) override { return S_OK; }
+
+    // IDispatch, late-bound (VB6 / BGT / Python / CreateObject("SAPI.SpVoice")).
     HRESULT STDMETHODCALLTYPE GetTypeInfoCount(UINT *pctinfo) override {
         if (pctinfo) *pctinfo = 0;
         return S_OK;
@@ -423,89 +665,106 @@ public:
         return E_NOTIMPL;
     }
     HRESULT STDMETHODCALLTYPE GetIDsOfNames(REFIID, LPOLESTR *rgszNames, UINT cNames, LCID, DISPID *rgDispId) override {
-        if (!rgszNames || !rgDispId || cNames == 0) return E_INVALIDARG;
-        for (UINT i = 0; i < cNames; ++i) rgDispId[i] = DISPID_UNKNOWN;
-        if (lstrcmpiW(rgszNames[0], L"Speak") == 0) { rgDispId[0] = DISPID_SVSpeak; return S_OK; }
-        if (lstrcmpiW(rgszNames[0], L"Rate") == 0) { rgDispId[0] = DISPID_SVRate; return S_OK; }
-        if (lstrcmpiW(rgszNames[0], L"Volume") == 0) { rgDispId[0] = DISPID_SVVolume; return S_OK; }
-        if (lstrcmpiW(rgszNames[0], L"Pause") == 0) { rgDispId[0] = DISPID_SVPause; return S_OK; }
-        if (lstrcmpiW(rgszNames[0], L"Resume") == 0) { rgDispId[0] = DISPID_SVResume; return S_OK; }
-        if (lstrcmpiW(rgszNames[0], L"Skip") == 0) { rgDispId[0] = DISPID_SVSkip; return S_OK; }
-        if (lstrcmpiW(rgszNames[0], L"WaitUntilDone") == 0) { rgDispId[0] = DISPID_SVWaitUntilDone; return S_OK; }
-        if (lstrcmpiW(rgszNames[0], L"AudioOutputStream") == 0) { rgDispId[0] = DISPID_SVAudioOutputStream; return S_OK; }
-        rgDispId[0] = DISPID_VoxDeckIgnored;
-        return S_OK;
+        return lookup_names("SpVoice", kVoiceNames, rgszNames, cNames, rgDispId);
     }
-    HRESULT STDMETHODCALLTYPE Invoke(DISPID dispIdMember, REFIID, LCID, WORD wFlags,
-                                     DISPPARAMS *pDispParams, VARIANT *pVarResult, EXCEPINFO *, UINT *) override {
-        if (pVarResult) VariantInit(pVarResult);
-        switch (dispIdMember) {
+    HRESULT STDMETHODCALLTYPE Invoke(DISPID id, REFIID, LCID, WORD wFlags,
+                                     DISPPARAMS *p, VARIANT *res, EXCEPINFO *, UINT *) override {
+        if (res) VariantInit(res);
+        const bool put = (wFlags & (DISPATCH_PROPERTYPUT | DISPATCH_PROPERTYPUTREF)) != 0;
+        long n = 0;
+        switch (id) {
             case DISPID_SVSpeak: {
-                const wchar_t *text = nullptr;
-                DWORD flags = 0;
-                if (pDispParams && pDispParams->cArgs >= 1) {
-                    // Arguments in DISPPARAMS are in reverse order
-                    VARIANT &textArg = pDispParams->rgvarg[pDispParams->cArgs - 1];
-                    if (textArg.vt == VT_BSTR) text = textArg.bstrVal;
-                    if (pDispParams->cArgs >= 2) {
-                        VARIANT &flagArg = pDispParams->rgvarg[pDispParams->cArgs - 2];
-                        if (flagArg.vt == VT_I4) flags = static_cast<DWORD>(flagArg.lVal);
-                        else if (flagArg.vt == VT_I2) flags = static_cast<DWORD>(flagArg.iVal);
+                VARIANT *textArg = dispatch_arg(p, 0);
+                VARIANT text;
+                const bool haveText = arg_text(textArg, text);
+                long flags = 0;
+                arg_long(dispatch_arg(p, 1), flags);
+                trace("voxdeck-sapi: Speak, %u arguments, text type %d -> %u characters, flags %ld\n",
+                      p ? p->cArgs : 0u, textArg ? static_cast<int>(textArg->vt) : -1,
+                      haveText ? static_cast<unsigned>(SysStringLen(text.bstrVal)) : 0u, flags);
+                ULONG streamNum = 0;
+                Speak(haveText ? text.bstrVal : nullptr, static_cast<DWORD>(flags), &streamNum);
+                VariantClear(&text);
+                set_long(res, static_cast<long>(streamNum));
+                return S_OK;
+            }
+            case DISPID_SVRate:
+                if (put) { if (arg_long(put_value(p), n)) SetRate(n); }
+                else set_long(res, m_rate);
+                return S_OK;
+            case DISPID_SVVolume:
+                if (put) { if (arg_long(put_value(p), n)) sv_put_Volume(n); }
+                else set_long(res, m_volume);
+                return S_OK;
+            case DISPID_SVAudioOutputStream:
+                if (put) {
+                    IUnknown *next = arg_object(put_value(p)); // already AddRef'd
+                    if (m_outputStream) m_outputStream->Release();
+                    m_outputStream = next;
+                } else if (res && m_outputStream) {
+                    IDispatch *disp = nullptr;
+                    if (SUCCEEDED(m_outputStream->QueryInterface(IID_IDispatch, reinterpret_cast<void **>(&disp)))) {
+                        res->vt = VT_DISPATCH;
+                        res->pdispVal = disp;
                     }
                 }
+                return S_OK;
+            case DISPID_SVStatus:
+            case DISPID_SVVoice:
+            case DISPID_SVAudioOutput:
+            case DISPID_SVGetVoices:
+            case DISPID_SVGetAudioOutputs:
+                // Setting a voice or output is accepted and ignored; reading one gets a stand-in token
+                // (or token list) so `voice.Voice = voice.GetVoices().Item(0)` keeps working.
+                if (!put && res) {
+                    res->pdispVal = new_voice_info();
+                    if (res->pdispVal) res->vt = VT_DISPATCH;
+                }
+                return S_OK;
+            case DISPID_SVAllowFormatChanges:
+                if (!put) set_bool(res, true);
+                return S_OK;
+            case DISPID_SVEventInterests:
+                if (put) arg_long(put_value(p), m_eventInterests);
+                else set_long(res, m_eventInterests);
+                return S_OK;
+            case DISPID_SVPriority:
+                if (put) { if (arg_long(put_value(p), n)) m_priority = static_cast<int>(n); }
+                else set_long(res, m_priority);
+                return S_OK;
+            case DISPID_SVAlertBoundary:
+                if (put) arg_long(put_value(p), m_alertBoundary);
+                else set_long(res, m_alertBoundary);
+                return S_OK;
+            case DISPID_SVSyncSpeakTimeout:
+                if (put) { if (arg_long(put_value(p), n)) m_timeout = static_cast<ULONG>(n); }
+                else set_long(res, static_cast<long>(m_timeout));
+                return S_OK;
+            case DISPID_SVSpeakStream: {
                 ULONG streamNum = 0;
-                Speak(text, flags, &streamNum);
-                if (pVarResult) { pVarResult->vt = VT_I4; pVarResult->lVal = static_cast<LONG>(streamNum); }
-                return S_OK;
-            }
-            case DISPID_SVRate: {
-                if ((wFlags & DISPATCH_PROPERTYPUT) && pDispParams && pDispParams->cArgs >= 1) {
-                    VARIANT &arg = pDispParams->rgvarg[0];
-                    if (arg.vt == VT_I4) SetRate(arg.lVal);
-                    else if (arg.vt == VT_I2) SetRate(arg.iVal);
-                } else if (pVarResult) {
-                    pVarResult->vt = VT_I4;
-                    pVarResult->lVal = m_rate;
-                }
-                return S_OK;
-            }
-            case DISPID_SVVolume: {
-                if ((wFlags & DISPATCH_PROPERTYPUT) && pDispParams && pDispParams->cArgs >= 1) {
-                    VARIANT &arg = pDispParams->rgvarg[0];
-                    if (arg.vt == VT_I4) SetVolume(static_cast<USHORT>(arg.lVal));
-                    else if (arg.vt == VT_I2) SetVolume(static_cast<USHORT>(arg.iVal));
-                } else if (pVarResult) {
-                    pVarResult->vt = VT_I4;
-                    pVarResult->lVal = m_volume;
-                }
+                SpeakStream(nullptr, 0, &streamNum);
+                set_long(res, static_cast<long>(streamNum));
                 return S_OK;
             }
             case DISPID_SVPause: return Pause();
             case DISPID_SVResume: return Resume();
-            case DISPID_SVSkip: return Skip(L"Sentence", 1, nullptr);
-            case DISPID_SVWaitUntilDone:
-                if (pVarResult) { pVarResult->vt = VT_BOOL; pVarResult->boolVal = VARIANT_TRUE; }
+            case DISPID_SVSkip: {
+                ULONG skipped = 0;
+                Skip(L"Sentence", 1, &skipped);
+                set_long(res, static_cast<long>(skipped));
                 return S_OK;
-            case DISPID_SVAudioOutputStream:
-                // Games point output at a memory stream to play the audio themselves. VoxDeck sends
-                // the text to the screen reader instead, so just keep the stream for reads.
-                if ((wFlags & (DISPATCH_PROPERTYPUT | DISPATCH_PROPERTYPUTREF)) && pDispParams && pDispParams->cArgs >= 1) {
-                    VARIANT &arg = pDispParams->rgvarg[0];
-                    IUnknown *next = (arg.vt == VT_DISPATCH) ? static_cast<IUnknown *>(arg.pdispVal)
-                                   : (arg.vt == VT_UNKNOWN) ? arg.punkVal : nullptr;
-                    if (next) next->AddRef();
-                    if (m_outputStream) m_outputStream->Release();
-                    m_outputStream = next;
-                } else if (pVarResult && m_outputStream) {
-                    IDispatch *disp = nullptr;
-                    if (SUCCEEDED(m_outputStream->QueryInterface(IID_IDispatch, reinterpret_cast<void **>(&disp)))) {
-                        pVarResult->vt = VT_DISPATCH;
-                        pVarResult->pdispVal = disp;
-                    }
-                }
+            }
+            case DISPID_SVWaitUntilDone:
+                set_bool(res, true);
+                return S_OK;
+            case DISPID_SVSpeakCompleteEvent:
+                set_long(res, static_cast<long>(reinterpret_cast<INT_PTR>(m_doneEvent)));
+                return S_OK;
+            case DISPID_SVIsUISupported:
+                set_bool(res, false);
                 return S_OK;
             default:
-                // Unmodelled member: succeed with an empty result rather than abort the caller.
+                // DisplayUI and unmodelled members: succeed with an empty result rather than abort the caller.
                 return S_OK;
         }
     }
@@ -519,6 +778,8 @@ private:
     LONG m_streamNum;
     HANDLE m_doneEvent;
     IUnknown *m_outputStream;
+    long m_eventInterests = 0;
+    long m_alertBoundary = 0;
 };
 
 // Dual-interface bodies of ISpeechAudioFormat and ISpeechBaseStream/ISpeechMemoryStream, in
@@ -608,23 +869,18 @@ public:
     HRESULT STDMETHODCALLTYPE SetWaveFormatEx(IDispatch *) override { return S_OK; }
 
     HRESULT STDMETHODCALLTYPE GetIDsOfNames(REFIID, LPOLESTR *names, UINT count, LCID, DISPID *ids) override {
-        if (!names || !ids || count == 0) return E_INVALIDARG;
-        for (UINT i = 0; i < count; ++i) ids[i] = DISPID_UNKNOWN;
-        if (lstrcmpiW(names[0], L"Type") == 0) ids[0] = DISPID_SAFType;
-        else if (lstrcmpiW(names[0], L"Guid") == 0) ids[0] = DISPID_SAFGuid;
-        else if (lstrcmpiW(names[0], L"GetWaveFormatEx") == 0) ids[0] = DISPID_SAFGetWaveFormatEx;
-        else if (lstrcmpiW(names[0], L"SetWaveFormatEx") == 0) ids[0] = DISPID_SAFSetWaveFormatEx;
-        else ids[0] = DISPID_VoxDeckIgnored;
-        return S_OK;
+        static constexpr DispName kNames[] = {
+            {L"Type", DISPID_SAFType}, {L"Guid", DISPID_SAFGuid},
+            {L"GetWaveFormatEx", DISPID_SAFGetWaveFormatEx}, {L"SetWaveFormatEx", DISPID_SAFSetWaveFormatEx},
+        };
+        return lookup_names("SpAudioFormat", kNames, names, count, ids);
     }
     HRESULT STDMETHODCALLTYPE Invoke(DISPID id, REFIID, LCID, WORD flags, DISPPARAMS *params,
                                      VARIANT *result, EXCEPINFO *, UINT *) override {
         if (result) VariantInit(result);
         if (id == DISPID_SAFType) {
-            if ((flags & DISPATCH_PROPERTYPUT) && params && params->cArgs >= 1) {
-                VARIANT v;
-                VariantInit(&v);
-                if (SUCCEEDED(VariantChangeType(&v, &params->rgvarg[0], 0, VT_I4))) m_type = v.lVal;
+            if (flags & DISPATCH_PROPERTYPUT) {
+                arg_long(put_value(params), m_type);
             } else if (result) {
                 result->vt = VT_I4;
                 result->lVal = m_type;
@@ -667,12 +923,15 @@ public:
     }
     HRESULT STDMETHODCALLTYPE Write(VARIANT buffer, long *bytesWritten) override {
         long n = 0;
-        if ((buffer.vt & VT_ARRAY) && buffer.parray) {
+        VARIANT v;
+        VariantInit(&v);
+        if (SUCCEEDED(VariantCopyInd(&v, &buffer)) && (v.vt & VT_ARRAY) && v.parray) {
             LONG lo = 0, hi = -1;
-            SafeArrayGetLBound(buffer.parray, 1, &lo);
-            SafeArrayGetUBound(buffer.parray, 1, &hi);
+            SafeArrayGetLBound(v.parray, 1, &lo);
+            SafeArrayGetUBound(v.parray, 1, &hi);
             n = hi - lo + 1;
         }
+        VariantClear(&v);
         if (bytesWritten) *bytesWritten = n > 0 ? n : 0;
         return S_OK;
     }
@@ -688,16 +947,11 @@ public:
     HRESULT STDMETHODCALLTYPE GetData(VARIANT *data) override { return make_empty_byte_array(data); }
 
     HRESULT STDMETHODCALLTYPE GetIDsOfNames(REFIID, LPOLESTR *names, UINT count, LCID, DISPID *ids) override {
-        if (!names || !ids || count == 0) return E_INVALIDARG;
-        for (UINT i = 0; i < count; ++i) ids[i] = DISPID_UNKNOWN;
-        if (lstrcmpiW(names[0], L"Format") == 0) ids[0] = DISPID_SBSFormat;
-        else if (lstrcmpiW(names[0], L"Read") == 0) ids[0] = DISPID_SBSRead;
-        else if (lstrcmpiW(names[0], L"Write") == 0) ids[0] = DISPID_SBSWrite;
-        else if (lstrcmpiW(names[0], L"Seek") == 0) ids[0] = DISPID_SBSSeek;
-        else if (lstrcmpiW(names[0], L"SetData") == 0) ids[0] = DISPID_SMSSetData;
-        else if (lstrcmpiW(names[0], L"GetData") == 0) ids[0] = DISPID_SMSGetData;
-        else ids[0] = DISPID_VoxDeckIgnored;
-        return S_OK;
+        static constexpr DispName kNames[] = {
+            {L"Format", DISPID_SBSFormat}, {L"Read", DISPID_SBSRead}, {L"Write", DISPID_SBSWrite},
+            {L"Seek", DISPID_SBSSeek}, {L"SetData", DISPID_SMSSetData}, {L"GetData", DISPID_SMSGetData},
+        };
+        return lookup_names("SpMemoryStream", kNames, names, count, ids);
     }
     HRESULT STDMETHODCALLTYPE Invoke(DISPID id, REFIID, LCID, WORD flags, DISPPARAMS *params,
                                      VARIANT *result, EXCEPINFO *, UINT *) override {
@@ -713,19 +967,17 @@ public:
                 return S_OK;
             case DISPID_SBSRead: {
                 // Read(Buffer, NumberOfBytes) returns bytes read; Buffer is ByRef (last arg first).
-                if (params && params->cArgs >= 2) {
-                    VARIANT &buf = params->rgvarg[params->cArgs - 1];
-                    if ((buf.vt & VT_BYREF) && (buf.vt & ~VT_BYREF) == VT_VARIANT && buf.pvarVal) {
-                        VariantClear(buf.pvarVal);
-                        make_empty_byte_array(buf.pvarVal);
-                    }
+                VARIANT *buf = dispatch_arg(params, 0);
+                if (buf && buf->vt == (VT_BYREF | VT_VARIANT) && buf->pvarVal) {
+                    VariantClear(buf->pvarVal);
+                    make_empty_byte_array(buf->pvarVal);
                 }
                 if (result) { result->vt = VT_I4; result->lVal = 0; }
                 return S_OK;
             }
             case DISPID_SBSWrite: {
                 long written = 0;
-                if (params && params->cArgs >= 1) Write(params->rgvarg[params->cArgs - 1], &written);
+                if (VARIANT *buf = dispatch_arg(params, 0)) Write(*buf, &written);
                 if (result) { result->vt = VT_I4; result->lVal = written; }
                 return S_OK;
             }
@@ -742,6 +994,61 @@ public:
 private:
     VoxDeckAudioFormat *m_format = nullptr;
 };
+
+/**
+ * Late-bound stand-in for what SpVoice hands out but VoxDeck doesn't model: the voice token
+ * (Voice, Item), the token list (GetVoices: one voice) and the voice status (Status). The game
+ * sees one voice, "VoxDeck speech", which is the screen reader or Android TTS.
+ */
+class VoxDeckVoiceInfo final : public VoxDeckDispatchBase<IDispatch> {
+public:
+    HRESULT STDMETHODCALLTYPE QueryInterface(REFIID riid, void **ppv) override {
+        return query(riid, IID_IDispatch, ppv);
+    }
+    HRESULT STDMETHODCALLTYPE GetIDsOfNames(REFIID, LPOLESTR *names, UINT count, LCID, DISPID *ids) override {
+        return lookup_names("SpVoiceInfo", kInfoNames, names, count, ids);
+    }
+    HRESULT STDMETHODCALLTYPE Invoke(DISPID id, REFIID, LCID, WORD, DISPPARAMS *params,
+                                     VARIANT *result, EXCEPINFO *, UINT *) override {
+        if (result) VariantInit(result);
+        switch (id) {
+            case DISPID_VICount: set_long(result, 1); return S_OK;
+            case DISPID_VALUE:   // tokens(0)
+            case DISPID_VIItem:
+                if (result) {
+                    AddRef();
+                    result->vt = VT_DISPATCH;
+                    result->pdispVal = this;
+                }
+                return S_OK;
+            case DISPID_VIGetDescription: set_text(result, kDescription); return S_OK;
+            case DISPID_VIId:
+                set_text(result, L"HKEY_LOCAL_MACHINE\\SOFTWARE\\Microsoft\\Speech\\Voices\\Tokens\\VoxDeck");
+                return S_OK;
+            case DISPID_VIGetAttribute: {
+                VARIANT name;
+                const wchar_t *value = L"";
+                if (arg_text(dispatch_arg(params, 0), name)) {
+                    if (lstrcmpiW(name.bstrVal, L"Name") == 0) value = kDescription;
+                    else if (lstrcmpiW(name.bstrVal, L"Language") == 0) value = L"409";
+                    else if (lstrcmpiW(name.bstrVal, L"Vendor") == 0) value = L"VoxDeck";
+                }
+                VariantClear(&name);
+                set_text(result, value);
+                return S_OK;
+            }
+            case DISPID_VIRunningState: set_long(result, 1); return S_OK; // SRSEDone
+            case DISPID_VIStreamNumber: set_long(result, 0); return S_OK;
+            case DISPID_NEWENUM: return DISP_E_MEMBERNOTFOUND;
+            default: return S_OK;
+        }
+    }
+
+private:
+    static constexpr const wchar_t *kDescription = L"VoxDeck speech";
+};
+
+IDispatch *new_voice_info() { return new (std::nothrow) VoxDeckVoiceInfo(); }
 
 template <typename Product>
 class VoxDeckClassFactory final : public IClassFactory {
