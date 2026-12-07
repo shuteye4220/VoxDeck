@@ -2,8 +2,9 @@
  * VoxDeck Windows PE SAPI 5 COM Speech Bridge (32-bit & 64-bit sapi.dll)
  * SPDX-License-Identifier: GPL-3.0-or-later
  *
- * Drop-in COM implementation of CLSID_SpVoice (ISpVoice + IDispatch) and minimal
- * SpObjectToken/Category enumerators that forwards SAPI 5 speech calls over
+ * Drop-in COM implementation of CLSID_SpVoice (ISpVoice + IDispatch), a silent
+ * CLSID_SpMemoryStream for games that render speech into memory before playing it, and
+ * minimal SpObjectToken/Category enumerators that forwards SAPI 5 speech calls over
  * localhost TCP JSON-lines (127.0.0.1:VOXDECK_SPEECH_PORT) to VoxDeck's
  * Android Speech Bridge -> SandFly / BackTalk / Android TextToSpeech.
  */
@@ -45,6 +46,19 @@ static const GUID IID_ISpNotifySource_Local =
 static const GUID IID_ISpeechVoice_Local =
     {0x269316D8, 0x57BD, 0x11D2, {0x9E, 0xEE, 0x00, 0xC0, 0x4F, 0x79, 0x73, 0x96}};
 
+// CLSID_SpMemoryStream: {5FB7EF7D-DFF4-468A-B6B7-2FCBD188F994}
+static const GUID CLSID_SpMemoryStream_Local =
+    {0x5FB7EF7D, 0xDFF4, 0x468A, {0xB6, 0xB7, 0x2F, 0xCB, 0xD1, 0x88, 0xF9, 0x94}};
+// IID_ISpeechBaseStream: {6450336F-7D49-4CED-8097-49D6DEE37294}
+static const GUID IID_ISpeechBaseStream_Local =
+    {0x6450336F, 0x7D49, 0x4CED, {0x80, 0x97, 0x49, 0xD6, 0xDE, 0xE3, 0x72, 0x94}};
+// IID_ISpeechMemoryStream: {EEB14B68-808B-4ABE-A5EA-B51DA7588008}
+static const GUID IID_ISpeechMemoryStream_Local =
+    {0xEEB14B68, 0x808B, 0x4ABE, {0xA5, 0xEA, 0xB5, 0x1D, 0xA7, 0x58, 0x80, 0x08}};
+// IID_ISpeechAudioFormat: {E6E9C590-3E18-40E3-8299-061F98BDE7C7}
+static const GUID IID_ISpeechAudioFormat_Local =
+    {0xE6E9C590, 0x3E18, 0x40E3, {0x82, 0x99, 0x06, 0x1F, 0x98, 0xBD, 0xE7, 0xC7}};
+
 // SAPI speak flags
 constexpr DWORD SPF_PURGEBEFORESPEAK = (1u << 1);
 constexpr DWORD SPF_IS_XML = (1u << 3);
@@ -57,6 +71,22 @@ constexpr DISPID DISPID_SVPause = 17;
 constexpr DISPID DISPID_SVResume = 18;
 constexpr DISPID DISPID_SVSkip = 19;
 constexpr DISPID DISPID_SVWaitUntilDone = 25;
+// Members VoxDeck doesn't model. Accepting them (instead of failing the whole script call) lets
+// games that set up voices, audio formats or output streams carry on to Speak.
+constexpr DISPID DISPID_SVAudioOutputStream = 1001;
+constexpr DISPID DISPID_VoxDeckIgnored = 1999;
+
+// ISpeechBaseStream / ISpeechMemoryStream / ISpeechAudioFormat DISPIDs
+constexpr DISPID DISPID_SBSFormat = 1;
+constexpr DISPID DISPID_SBSRead = 2;
+constexpr DISPID DISPID_SBSWrite = 3;
+constexpr DISPID DISPID_SBSSeek = 4;
+constexpr DISPID DISPID_SMSSetData = 100;
+constexpr DISPID DISPID_SMSGetData = 101;
+constexpr DISPID DISPID_SAFType = 1;
+constexpr DISPID DISPID_SAFGuid = 2;
+constexpr DISPID DISPID_SAFGetWaveFormatEx = 3;
+constexpr DISPID DISPID_SAFSetWaveFormatEx = 4;
 
 CRITICAL_SECTION g_lock;
 BOOL g_lockInit = FALSE;
@@ -250,13 +280,14 @@ struct ISpVoiceBinary : public IUnknown {
 
 class VoxDeckSpVoice final : public ISpVoiceBinary, public IDispatch {
 public:
-    VoxDeckSpVoice() : m_ref(1), m_rate(0), m_volume(100), m_priority(0), m_timeout(10000), m_streamNum(0) {
+    VoxDeckSpVoice() : m_ref(1), m_rate(0), m_volume(100), m_priority(0), m_timeout(10000), m_streamNum(0), m_outputStream(nullptr) {
         InterlockedIncrement(&g_moduleRefs);
         m_doneEvent = CreateEventW(nullptr, TRUE, TRUE, nullptr);
     }
 
     ~VoxDeckSpVoice() {
         if (m_doneEvent) CloseHandle(m_doneEvent);
+        if (m_outputStream) m_outputStream->Release();
         InterlockedDecrement(&g_moduleRefs);
     }
 
@@ -401,7 +432,9 @@ public:
         if (lstrcmpiW(rgszNames[0], L"Resume") == 0) { rgDispId[0] = DISPID_SVResume; return S_OK; }
         if (lstrcmpiW(rgszNames[0], L"Skip") == 0) { rgDispId[0] = DISPID_SVSkip; return S_OK; }
         if (lstrcmpiW(rgszNames[0], L"WaitUntilDone") == 0) { rgDispId[0] = DISPID_SVWaitUntilDone; return S_OK; }
-        return DISP_E_UNKNOWNNAME;
+        if (lstrcmpiW(rgszNames[0], L"AudioOutputStream") == 0) { rgDispId[0] = DISPID_SVAudioOutputStream; return S_OK; }
+        rgDispId[0] = DISPID_VoxDeckIgnored;
+        return S_OK;
     }
     HRESULT STDMETHODCALLTYPE Invoke(DISPID dispIdMember, REFIID, LCID, WORD wFlags,
                                      DISPPARAMS *pDispParams, VARIANT *pVarResult, EXCEPINFO *, UINT *) override {
@@ -453,8 +486,27 @@ public:
             case DISPID_SVWaitUntilDone:
                 if (pVarResult) { pVarResult->vt = VT_BOOL; pVarResult->boolVal = VARIANT_TRUE; }
                 return S_OK;
+            case DISPID_SVAudioOutputStream:
+                // Games point output at a memory stream to play the audio themselves. VoxDeck sends
+                // the text to the screen reader instead, so just keep the stream for reads.
+                if ((wFlags & (DISPATCH_PROPERTYPUT | DISPATCH_PROPERTYPUTREF)) && pDispParams && pDispParams->cArgs >= 1) {
+                    VARIANT &arg = pDispParams->rgvarg[0];
+                    IUnknown *next = (arg.vt == VT_DISPATCH) ? static_cast<IUnknown *>(arg.pdispVal)
+                                   : (arg.vt == VT_UNKNOWN) ? arg.punkVal : nullptr;
+                    if (next) next->AddRef();
+                    if (m_outputStream) m_outputStream->Release();
+                    m_outputStream = next;
+                } else if (pVarResult && m_outputStream) {
+                    IDispatch *disp = nullptr;
+                    if (SUCCEEDED(m_outputStream->QueryInterface(IID_IDispatch, reinterpret_cast<void **>(&disp)))) {
+                        pVarResult->vt = VT_DISPATCH;
+                        pVarResult->pdispVal = disp;
+                    }
+                }
+                return S_OK;
             default:
-                return DISP_E_MEMBERNOTFOUND;
+                // Unmodelled member: succeed with an empty result rather than abort the caller.
+                return S_OK;
         }
     }
 
@@ -466,12 +518,236 @@ private:
     ULONG m_timeout;
     LONG m_streamNum;
     HANDLE m_doneEvent;
+    IUnknown *m_outputStream;
 };
 
-class VoxDeckSpVoiceFactory final : public IClassFactory {
+// Dual-interface bodies of ISpeechAudioFormat and ISpeechBaseStream/ISpeechMemoryStream, in
+// vtable order after IDispatch, so both early-bound (vtable) and late-bound (CreateObject)
+// callers work.
+struct ISpeechAudioFormatBinary : public IDispatch {
+    virtual HRESULT STDMETHODCALLTYPE get_Type(long *) = 0;
+    virtual HRESULT STDMETHODCALLTYPE put_Type(long) = 0;
+    virtual HRESULT STDMETHODCALLTYPE get_Guid(BSTR *) = 0;
+    virtual HRESULT STDMETHODCALLTYPE put_Guid(BSTR) = 0;
+    virtual HRESULT STDMETHODCALLTYPE GetWaveFormatEx(IDispatch **) = 0;
+    virtual HRESULT STDMETHODCALLTYPE SetWaveFormatEx(IDispatch *) = 0;
+};
+
+struct ISpeechMemoryStreamBinary : public IDispatch {
+    virtual HRESULT STDMETHODCALLTYPE get_Format(ISpeechAudioFormatBinary **) = 0;
+    virtual HRESULT STDMETHODCALLTYPE putref_Format(ISpeechAudioFormatBinary *) = 0;
+    virtual HRESULT STDMETHODCALLTYPE Read(VARIANT *, long, long *) = 0;
+    virtual HRESULT STDMETHODCALLTYPE Write(VARIANT, long *) = 0;
+    virtual HRESULT STDMETHODCALLTYPE Seek(VARIANT, long, VARIANT *) = 0;
+    virtual HRESULT STDMETHODCALLTYPE SetData(VARIANT) = 0;
+    virtual HRESULT STDMETHODCALLTYPE GetData(VARIANT *) = 0;
+};
+
+/** An empty byte array: what a memory stream holds when the speech went to the screen reader. */
+HRESULT make_empty_byte_array(VARIANT *out) {
+    if (!out) return E_POINTER;
+    VariantInit(out);
+    SAFEARRAY *arr = SafeArrayCreateVector(VT_UI1, 0, 0);
+    if (!arr) return E_OUTOFMEMORY;
+    out->vt = VT_ARRAY | VT_UI1;
+    out->parray = arr;
+    return S_OK;
+}
+
+/** Shared IDispatch plumbing for the stand-ins below: no type info, names mapped by the class. */
+template <typename Base>
+class VoxDeckDispatchBase : public Base {
 public:
-    VoxDeckSpVoiceFactory() : m_ref(1) { InterlockedIncrement(&g_moduleRefs); }
-    ~VoxDeckSpVoiceFactory() { InterlockedDecrement(&g_moduleRefs); }
+    HRESULT STDMETHODCALLTYPE GetTypeInfoCount(UINT *pctinfo) override {
+        if (pctinfo) *pctinfo = 0;
+        return S_OK;
+    }
+    HRESULT STDMETHODCALLTYPE GetTypeInfo(UINT, LCID, ITypeInfo **ppTInfo) override {
+        if (ppTInfo) *ppTInfo = nullptr;
+        return E_NOTIMPL;
+    }
+    ULONG STDMETHODCALLTYPE AddRef() override { return static_cast<ULONG>(InterlockedIncrement(&m_ref)); }
+    ULONG STDMETHODCALLTYPE Release() override {
+        ULONG r = static_cast<ULONG>(InterlockedDecrement(&m_ref));
+        if (r == 0) delete this;
+        return r;
+    }
+
+protected:
+    VoxDeckDispatchBase() : m_ref(1) { InterlockedIncrement(&g_moduleRefs); }
+    virtual ~VoxDeckDispatchBase() { InterlockedDecrement(&g_moduleRefs); }
+    HRESULT query(REFIID riid, const GUID &own, void **ppv) {
+        if (!ppv) return E_POINTER;
+        *ppv = nullptr;
+        if (IsEqualIID(riid, IID_IUnknown) || IsEqualIID(riid, IID_IDispatch) || IsEqualIID(riid, own)) {
+            *ppv = static_cast<Base *>(this);
+            AddRef();
+            return S_OK;
+        }
+        return E_NOINTERFACE;
+    }
+
+private:
+    LONG m_ref;
+};
+
+/** ISpeechAudioFormat: remembers the type a game sets and otherwise does nothing. */
+class VoxDeckAudioFormat final : public VoxDeckDispatchBase<ISpeechAudioFormatBinary> {
+public:
+    HRESULT STDMETHODCALLTYPE QueryInterface(REFIID riid, void **ppv) override {
+        return query(riid, IID_ISpeechAudioFormat_Local, ppv);
+    }
+    HRESULT STDMETHODCALLTYPE get_Type(long *t) override { if (t) *t = m_type; return S_OK; }
+    HRESULT STDMETHODCALLTYPE put_Type(long t) override { m_type = t; return S_OK; }
+    HRESULT STDMETHODCALLTYPE get_Guid(BSTR *g) override {
+        if (g) *g = SysAllocString(L"{C31ADBAE-527F-4FF5-A230-F62BB61FF70C}"); // SPDFID_WaveFormatEx
+        return S_OK;
+    }
+    HRESULT STDMETHODCALLTYPE put_Guid(BSTR) override { return S_OK; }
+    HRESULT STDMETHODCALLTYPE GetWaveFormatEx(IDispatch **w) override { if (w) *w = nullptr; return E_NOTIMPL; }
+    HRESULT STDMETHODCALLTYPE SetWaveFormatEx(IDispatch *) override { return S_OK; }
+
+    HRESULT STDMETHODCALLTYPE GetIDsOfNames(REFIID, LPOLESTR *names, UINT count, LCID, DISPID *ids) override {
+        if (!names || !ids || count == 0) return E_INVALIDARG;
+        for (UINT i = 0; i < count; ++i) ids[i] = DISPID_UNKNOWN;
+        if (lstrcmpiW(names[0], L"Type") == 0) ids[0] = DISPID_SAFType;
+        else if (lstrcmpiW(names[0], L"Guid") == 0) ids[0] = DISPID_SAFGuid;
+        else if (lstrcmpiW(names[0], L"GetWaveFormatEx") == 0) ids[0] = DISPID_SAFGetWaveFormatEx;
+        else if (lstrcmpiW(names[0], L"SetWaveFormatEx") == 0) ids[0] = DISPID_SAFSetWaveFormatEx;
+        else ids[0] = DISPID_VoxDeckIgnored;
+        return S_OK;
+    }
+    HRESULT STDMETHODCALLTYPE Invoke(DISPID id, REFIID, LCID, WORD flags, DISPPARAMS *params,
+                                     VARIANT *result, EXCEPINFO *, UINT *) override {
+        if (result) VariantInit(result);
+        if (id == DISPID_SAFType) {
+            if ((flags & DISPATCH_PROPERTYPUT) && params && params->cArgs >= 1) {
+                VARIANT v;
+                VariantInit(&v);
+                if (SUCCEEDED(VariantChangeType(&v, &params->rgvarg[0], 0, VT_I4))) m_type = v.lVal;
+            } else if (result) {
+                result->vt = VT_I4;
+                result->lVal = m_type;
+            }
+        } else if (id == DISPID_SAFGuid && result && !(flags & DISPATCH_PROPERTYPUT)) {
+            result->vt = VT_BSTR;
+            get_Guid(&result->bstrVal);
+        }
+        return S_OK;
+    }
+
+private:
+    long m_type = 22; // SAFT22kHz16BitMono, SAPI's default
+};
+
+/**
+ * CLSID_SpMemoryStream stand-in. Games that call voice.Speak with output pointed here expect to
+ * read audio back and play it themselves. VoxDeck's SpVoice already sent the text to the screen
+ * reader, so the stream stays empty: the game plays nothing and the speech is still heard.
+ */
+class VoxDeckSpMemoryStream final : public VoxDeckDispatchBase<ISpeechMemoryStreamBinary> {
+public:
+    ~VoxDeckSpMemoryStream() override { if (m_format) m_format->Release(); }
+
+    HRESULT STDMETHODCALLTYPE QueryInterface(REFIID riid, void **ppv) override {
+        if (IsEqualIID(riid, IID_ISpeechBaseStream_Local)) return query(IID_IDispatch, IID_IDispatch, ppv);
+        return query(riid, IID_ISpeechMemoryStream_Local, ppv);
+    }
+    HRESULT STDMETHODCALLTYPE get_Format(ISpeechAudioFormatBinary **f) override {
+        if (!f) return E_POINTER;
+        if (!m_format) m_format = new VoxDeckAudioFormat();
+        m_format->AddRef();
+        *f = m_format;
+        return S_OK;
+    }
+    HRESULT STDMETHODCALLTYPE putref_Format(ISpeechAudioFormatBinary *) override { return S_OK; }
+    HRESULT STDMETHODCALLTYPE Read(VARIANT *buffer, long, long *bytesRead) override {
+        if (bytesRead) *bytesRead = 0;
+        return buffer ? make_empty_byte_array(buffer) : S_OK;
+    }
+    HRESULT STDMETHODCALLTYPE Write(VARIANT buffer, long *bytesWritten) override {
+        long n = 0;
+        if ((buffer.vt & VT_ARRAY) && buffer.parray) {
+            LONG lo = 0, hi = -1;
+            SafeArrayGetLBound(buffer.parray, 1, &lo);
+            SafeArrayGetUBound(buffer.parray, 1, &hi);
+            n = hi - lo + 1;
+        }
+        if (bytesWritten) *bytesWritten = n > 0 ? n : 0;
+        return S_OK;
+    }
+    HRESULT STDMETHODCALLTYPE Seek(VARIANT, long, VARIANT *newPos) override {
+        if (newPos) {
+            VariantInit(newPos);
+            newPos->vt = VT_I4;
+            newPos->lVal = 0;
+        }
+        return S_OK;
+    }
+    HRESULT STDMETHODCALLTYPE SetData(VARIANT) override { return S_OK; }
+    HRESULT STDMETHODCALLTYPE GetData(VARIANT *data) override { return make_empty_byte_array(data); }
+
+    HRESULT STDMETHODCALLTYPE GetIDsOfNames(REFIID, LPOLESTR *names, UINT count, LCID, DISPID *ids) override {
+        if (!names || !ids || count == 0) return E_INVALIDARG;
+        for (UINT i = 0; i < count; ++i) ids[i] = DISPID_UNKNOWN;
+        if (lstrcmpiW(names[0], L"Format") == 0) ids[0] = DISPID_SBSFormat;
+        else if (lstrcmpiW(names[0], L"Read") == 0) ids[0] = DISPID_SBSRead;
+        else if (lstrcmpiW(names[0], L"Write") == 0) ids[0] = DISPID_SBSWrite;
+        else if (lstrcmpiW(names[0], L"Seek") == 0) ids[0] = DISPID_SBSSeek;
+        else if (lstrcmpiW(names[0], L"SetData") == 0) ids[0] = DISPID_SMSSetData;
+        else if (lstrcmpiW(names[0], L"GetData") == 0) ids[0] = DISPID_SMSGetData;
+        else ids[0] = DISPID_VoxDeckIgnored;
+        return S_OK;
+    }
+    HRESULT STDMETHODCALLTYPE Invoke(DISPID id, REFIID, LCID, WORD flags, DISPPARAMS *params,
+                                     VARIANT *result, EXCEPINFO *, UINT *) override {
+        if (result) VariantInit(result);
+        switch (id) {
+            case DISPID_SBSFormat:
+                if (result && !(flags & (DISPATCH_PROPERTYPUT | DISPATCH_PROPERTYPUTREF))) {
+                    ISpeechAudioFormatBinary *f = nullptr;
+                    get_Format(&f);
+                    result->vt = VT_DISPATCH;
+                    result->pdispVal = f;
+                }
+                return S_OK;
+            case DISPID_SBSRead: {
+                // Read(Buffer, NumberOfBytes) returns bytes read; Buffer is ByRef (last arg first).
+                if (params && params->cArgs >= 2) {
+                    VARIANT &buf = params->rgvarg[params->cArgs - 1];
+                    if ((buf.vt & VT_BYREF) && (buf.vt & ~VT_BYREF) == VT_VARIANT && buf.pvarVal) {
+                        VariantClear(buf.pvarVal);
+                        make_empty_byte_array(buf.pvarVal);
+                    }
+                }
+                if (result) { result->vt = VT_I4; result->lVal = 0; }
+                return S_OK;
+            }
+            case DISPID_SBSWrite: {
+                long written = 0;
+                if (params && params->cArgs >= 1) Write(params->rgvarg[params->cArgs - 1], &written);
+                if (result) { result->vt = VT_I4; result->lVal = written; }
+                return S_OK;
+            }
+            case DISPID_SBSSeek:
+                if (result) { result->vt = VT_I4; result->lVal = 0; }
+                return S_OK;
+            case DISPID_SMSGetData:
+                return result ? make_empty_byte_array(result) : S_OK;
+            default:
+                return S_OK;
+        }
+    }
+
+private:
+    VoxDeckAudioFormat *m_format = nullptr;
+};
+
+template <typename Product>
+class VoxDeckClassFactory final : public IClassFactory {
+public:
+    VoxDeckClassFactory() : m_ref(1) { InterlockedIncrement(&g_moduleRefs); }
+    ~VoxDeckClassFactory() { InterlockedDecrement(&g_moduleRefs); }
 
     HRESULT STDMETHODCALLTYPE QueryInterface(REFIID riid, void **ppv) override {
         if (!ppv) return E_POINTER;
@@ -493,9 +769,9 @@ public:
         if (!ppv) return E_POINTER;
         *ppv = nullptr;
         if (outer) return CLASS_E_NOAGGREGATION;
-        auto *voice = new VoxDeckSpVoice();
-        HRESULT hr = voice->QueryInterface(riid, ppv);
-        voice->Release();
+        auto *object = new Product();
+        HRESULT hr = object->QueryInterface(riid, ppv);
+        object->Release();
         return hr;
     }
     HRESULT STDMETHODCALLTYPE LockServer(BOOL lock) override {
@@ -534,8 +810,13 @@ BOOL WINAPI DllMain(HINSTANCE hinst, DWORD reason, LPVOID) {
 __declspec(dllexport) HRESULT WINAPI DllGetClassObject(REFCLSID rclsid, REFIID riid, LPVOID *ppv) {
     if (!ppv) return E_POINTER;
     *ppv = nullptr;
+    IClassFactory *factory = nullptr;
     if (IsEqualCLSID(rclsid, CLSID_SpVoice_Local)) {
-        auto *factory = new VoxDeckSpVoiceFactory();
+        factory = new VoxDeckClassFactory<VoxDeckSpVoice>();
+    } else if (IsEqualCLSID(rclsid, CLSID_SpMemoryStream_Local)) {
+        factory = new VoxDeckClassFactory<VoxDeckSpMemoryStream>();
+    }
+    if (factory) {
         HRESULT hr = factory->QueryInterface(riid, ppv);
         factory->Release();
         return hr;

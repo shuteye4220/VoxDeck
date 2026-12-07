@@ -108,6 +108,22 @@ object VoxDeckSpeechBridgeInjector {
                     editor.setStringValue("Software\\Classes\\Wow6432Node\\CLSID\\$spVoiceClsid\\InprocServer32", "", "C:\\windows\\syswow64\\sapi.dll")
                     editor.setStringValue("Software\\Classes\\Wow6432Node\\CLSID\\$spVoiceClsid\\InprocServer32", "ThreadingModel", "Both")
                 }
+
+                // Register CLSID_SpMemoryStream and ProgID SAPI.SpMemoryStream. Games that render
+                // speech into memory to play it themselves (Manamon 2, for one) create this before
+                // every Speak; without it they give up and say nothing. The bridge's stream stays
+                // empty because the text has already gone to the screen reader.
+                val spMemoryStreamClsid = "{5FB7EF7D-DFF4-468A-B6B7-2FCBD188F994}"
+                editor.setStringValue("Software\\Classes\\SAPI.SpMemoryStream", "", "VoxDeck SpMemoryStream")
+                editor.setStringValue("Software\\Classes\\SAPI.SpMemoryStream\\CLSID", "", spMemoryStreamClsid)
+                editor.setStringValue("Software\\Classes\\CLSID\\$spMemoryStreamClsid", "", "VoxDeck SpMemoryStream")
+                editor.setStringValue("Software\\Classes\\CLSID\\$spMemoryStreamClsid\\InprocServer32", "", "C:\\windows\\system32\\sapi.dll")
+                editor.setStringValue("Software\\Classes\\CLSID\\$spMemoryStreamClsid\\InprocServer32", "ThreadingModel", "Both")
+                if (isWin64) {
+                    editor.setStringValue("Software\\Classes\\Wow6432Node\\CLSID\\$spMemoryStreamClsid", "", "VoxDeck SpMemoryStream")
+                    editor.setStringValue("Software\\Classes\\Wow6432Node\\CLSID\\$spMemoryStreamClsid\\InprocServer32", "", "C:\\windows\\syswow64\\sapi.dll")
+                    editor.setStringValue("Software\\Classes\\Wow6432Node\\CLSID\\$spMemoryStreamClsid\\InprocServer32", "ThreadingModel", "Both")
+                }
             }
         } catch (e: Exception) {
             Timber.w(e, "[VoxDeckBridge] Failed to register VoxDeckWineAccess/SAPI in system.reg")
