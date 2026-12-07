@@ -475,6 +475,8 @@ struct ISpeechVoiceBinary : public IDispatch {
 
 /** Late-bound stand-in for voice tokens, token lists and voice status. Defined further down. */
 IDispatch *new_voice_info();
+/** The stand-in for SAPI's default audio output (a stream with a Format). Defined further down. */
+IUnknown *new_default_output();
 
 class VoxDeckSpVoice final : public ISpVoiceBinary, public ISpeechVoiceBinary {
 public:
@@ -631,6 +633,7 @@ public:
     HRESULT STDMETHODCALLTYPE sv_get_AudioOutputStream(IDispatch **o) override {
         if (!o) return E_POINTER;
         *o = nullptr;
+        ensure_output();
         if (m_outputStream) m_outputStream->QueryInterface(IID_IDispatch, reinterpret_cast<void **>(o));
         return S_OK;
     }
@@ -738,7 +741,7 @@ public:
                     IUnknown *next = arg_object(put_value(p)); // already AddRef'd
                     if (m_outputStream) m_outputStream->Release();
                     m_outputStream = next;
-                } else if (res && m_outputStream) {
+                } else if (res && ensure_output()) {
                     IDispatch *disp = nullptr;
                     if (SUCCEEDED(m_outputStream->QueryInterface(IID_IDispatch, reinterpret_cast<void **>(&disp)))) {
                         res->vt = VT_DISPATCH;
@@ -807,6 +810,16 @@ public:
     }
 
 private:
+    /**
+     * Real SAPI starts with output on the sound card and hands that back as a stream object.
+     * Games read it to copy its audio format onto their own memory stream
+     * (`stream.Format = voice.AudioOutputStream.Format`), so give them an object, not Nothing.
+     */
+    bool ensure_output() {
+        if (!m_outputStream) m_outputStream = new_default_output();
+        return m_outputStream != nullptr;
+    }
+
     LONG m_ref;
     long m_rate;
     USHORT m_volume;
@@ -894,6 +907,41 @@ private:
     LONG m_ref;
 };
 
+/**
+ * Late-bound SpWaveFormatEx: 22 kHz 16-bit mono PCM, SAPI's default. Values a game sets are kept.
+ */
+class VoxDeckWaveFormat final : public VoxDeckDispatchBase<IDispatch> {
+public:
+    HRESULT STDMETHODCALLTYPE QueryInterface(REFIID riid, void **ppv) override {
+        return query(riid, IID_IDispatch, ppv, "SpWaveFormatEx");
+    }
+    HRESULT STDMETHODCALLTYPE GetIDsOfNames(REFIID, LPOLESTR *names, UINT count, LCID, DISPID *ids) override {
+        static constexpr DispName kNames[] = {
+            {L"FormatTag", 1}, {L"Channels", 2}, {L"SamplesPerSec", 3}, {L"AvgBytesPerSec", 4},
+            {L"BlockAlign", 5}, {L"BitsPerSample", 6}, {L"ExtraData", 7},
+        };
+        return lookup_names("SpWaveFormatEx", kNames, names, count, ids);
+    }
+    HRESULT STDMETHODCALLTYPE Invoke(DISPID id, REFIID, LCID, WORD flags, DISPPARAMS *params,
+                                     VARIANT *result, EXCEPINFO *, UINT *) override {
+        if (result) VariantInit(result);
+        if (id < 1 || id > 7) return S_OK;
+        if (id == 7) { // ExtraData: no extra bytes for PCM
+            if (!(flags & DISPATCH_PROPERTYPUT) && result) return make_empty_byte_array(result);
+            return S_OK;
+        }
+        if (flags & DISPATCH_PROPERTYPUT) arg_long(put_value(params), m_values[id - 1]);
+        else set_long(result, m_values[id - 1]);
+        return S_OK;
+    }
+
+private:
+    // FormatTag, Channels, SamplesPerSec, AvgBytesPerSec, BlockAlign, BitsPerSample
+    long m_values[6] = {1, 1, 22050, 44100, 2, 16};
+};
+
+IDispatch *new_wave_format() { return new (std::nothrow) VoxDeckWaveFormat(); }
+
 /** ISpeechAudioFormat: remembers the type a game sets and otherwise does nothing. */
 class VoxDeckAudioFormat final : public VoxDeckDispatchBase<ISpeechAudioFormatBinary> {
 public:
@@ -907,7 +955,11 @@ public:
         return S_OK;
     }
     HRESULT STDMETHODCALLTYPE put_Guid(BSTR) override { return S_OK; }
-    HRESULT STDMETHODCALLTYPE GetWaveFormatEx(IDispatch **w) override { if (w) *w = nullptr; return E_NOTIMPL; }
+    HRESULT STDMETHODCALLTYPE GetWaveFormatEx(IDispatch **w) override {
+        if (!w) return E_POINTER;
+        *w = new_wave_format();
+        return *w ? S_OK : E_OUTOFMEMORY;
+    }
     HRESULT STDMETHODCALLTYPE SetWaveFormatEx(IDispatch *) override { return S_OK; }
 
     HRESULT STDMETHODCALLTYPE GetIDsOfNames(REFIID, LPOLESTR *names, UINT count, LCID, DISPID *ids) override {
@@ -927,6 +979,9 @@ public:
                 result->vt = VT_I4;
                 result->lVal = m_type;
             }
+        } else if (id == DISPID_SAFGetWaveFormatEx && result) {
+            result->pdispVal = new_wave_format();
+            if (result->pdispVal) result->vt = VT_DISPATCH;
         } else if (id == DISPID_SAFGuid && result && !(flags & DISPATCH_PROPERTYPUT)) {
             result->vt = VT_BSTR;
             get_Guid(&result->bstrVal);
@@ -957,7 +1012,8 @@ public:
     }
     HRESULT STDMETHODCALLTYPE get_Format(ISpeechAudioFormatBinary **f) override {
         if (!f) return E_POINTER;
-        if (!m_format) m_format = new VoxDeckAudioFormat();
+        if (!m_format) m_format = new (std::nothrow) VoxDeckAudioFormat();
+        if (!m_format) { *f = nullptr; return E_OUTOFMEMORY; }
         m_format->AddRef();
         *f = m_format;
         return S_OK;
@@ -1006,9 +1062,10 @@ public:
             case DISPID_SBSFormat:
                 if (result && !(flags & (DISPATCH_PROPERTYPUT | DISPATCH_PROPERTYPUTREF))) {
                     ISpeechAudioFormatBinary *f = nullptr;
-                    get_Format(&f);
-                    result->vt = VT_DISPATCH;
-                    result->pdispVal = f;
+                    if (SUCCEEDED(get_Format(&f)) && f) {
+                        result->vt = VT_DISPATCH;
+                        result->pdispVal = f;
+                    }
                 }
                 return S_OK;
             case DISPID_SBSRead: {
@@ -1103,6 +1160,10 @@ private:
 };
 
 IDispatch *new_voice_info() { return new (std::nothrow) VoxDeckVoiceInfo(); }
+
+IUnknown *new_default_output() {
+    return static_cast<ISpeechMemoryStreamBinary *>(new (std::nothrow) VoxDeckSpMemoryStream());
+}
 
 /** Enumerates the single stand-in voice, for `For Each token In voice.GetVoices()`. */
 class VoxDeckVoiceEnum final : public IEnumVARIANT {
