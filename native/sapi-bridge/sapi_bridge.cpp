@@ -25,6 +25,7 @@
 #include <cstdarg>
 #include <new>
 #include <string>
+#include <vector>
 
 namespace {
 
@@ -477,6 +478,9 @@ struct ISpeechVoiceBinary : public IDispatch {
 IDispatch *new_voice_info();
 /** The stand-in for SAPI's default audio output (a stream with a Format). Defined further down. */
 IUnknown *new_default_output();
+/** If `output` is one of VoxDeck's memory streams, append stand-in audio for `text` to it. */
+void render_into_output(IUnknown *output, const wchar_t *text, long sapiRate);
+extern const GUID IID_VoxDeckStreamInternal;
 
 class VoxDeckSpVoice final : public ISpVoiceBinary, public ISpeechVoiceBinary {
 public:
@@ -572,6 +576,7 @@ public:
         ULONG num = static_cast<ULONG>(InterlockedIncrement(&m_streamNum));
         if (pulStreamNumber) *pulStreamNumber = num;
         bridge_speak(pwcs, dwFlags, m_rate, m_volume);
+        render_into_output(m_outputStream, pwcs, m_rate);
         return S_OK;
     }
 
@@ -865,6 +870,49 @@ HRESULT make_empty_byte_array(VARIANT *out) {
     return S_OK;
 }
 
+/** A VT_ARRAY|VT_UI1 holding a copy of `size` bytes. */
+HRESULT make_byte_array(VARIANT *out, const unsigned char *bytes, size_t size) {
+    if (!out) return E_POINTER;
+    VariantInit(out);
+    if (size > 0x7FFFFFFFu) return E_OUTOFMEMORY;
+    SAFEARRAY *arr = SafeArrayCreateVector(VT_UI1, 0, static_cast<ULONG>(size));
+    if (!arr) return E_OUTOFMEMORY;
+    if (size > 0) {
+        void *dst = nullptr;
+        if (FAILED(SafeArrayAccessData(arr, &dst))) {
+            SafeArrayDestroy(arr);
+            return E_FAIL;
+        }
+        std::memcpy(dst, bytes, size);
+        SafeArrayUnaccessData(arr);
+    }
+    out->vt = VT_ARRAY | VT_UI1;
+    out->parray = arr;
+    return S_OK;
+}
+
+/** Bytes of a one-dimensional byte array argument (by value or by reference). */
+bool copy_bytes(VARIANT in, std::vector<unsigned char> &out) {
+    VARIANT v;
+    VariantInit(&v);
+    if (FAILED(VariantCopyInd(&v, &in))) return false;
+    bool ok = false;
+    if (v.vt == (VT_ARRAY | VT_UI1) && v.parray && SafeArrayGetDim(v.parray) == 1) {
+        LONG lo = 0, hi = -1;
+        SafeArrayGetLBound(v.parray, 1, &lo);
+        SafeArrayGetUBound(v.parray, 1, &hi);
+        const long long n = static_cast<long long>(hi) - lo + 1;
+        void *src = nullptr;
+        if (n >= 0 && n <= 64ll * 1024 * 1024 && SUCCEEDED(SafeArrayAccessData(v.parray, &src))) {
+            out.assign(static_cast<unsigned char *>(src), static_cast<unsigned char *>(src) + n);
+            SafeArrayUnaccessData(v.parray);
+            ok = true;
+        }
+    }
+    VariantClear(&v);
+    return ok;
+}
+
 /** Shared IDispatch plumbing for the stand-ins below: no type info, names mapped by the class. */
 template <typename Base>
 class VoxDeckDispatchBase : public Base {
@@ -907,8 +955,88 @@ private:
     LONG m_ref;
 };
 
+/** PCM layout of a SpeechAudioFormatType (SAFT8kHz8BitMono = 4 ... SAFT48kHz16BitStereo = 39). */
+struct PcmFormat {
+    long sampleRate = 22050;
+    long bits = 16;
+    long channels = 1;
+    long blockAlign() const { return channels * bits / 8; }
+};
+
+PcmFormat pcm_from_type(long type) {
+    static constexpr long kRates[] = {8000, 11025, 12000, 16000, 22050, 24000, 32000, 44100, 48000};
+    PcmFormat f;
+    if (type >= 4 && type <= 39) {
+        const long index = (type - 4) / 4, variant = (type - 4) % 4;
+        f.sampleRate = kRates[index];
+        f.bits = (variant & 2) ? 16 : 8;
+        f.channels = (variant & 1) ? 2 : 1;
+    }
+    return f;
+}
+
 /**
- * Late-bound SpWaveFormatEx: 22 kHz 16-bit mono PCM, SAPI's default. Values a game sets are kept.
+ * Stand-in for the audio SAPI would have rendered. Games that render speech into memory measure,
+ * trim or split that audio, and stall when it's empty. This gives them speech-shaped audio
+ * instead: one quiet 140 Hz burst per word, sized to the word, with pauses between words, at about
+ * the length real speech would run. The real speech comes from VoxDeck; this is felt more than heard.
+ */
+void append_placeholder_speech(std::vector<unsigned char> &out, const wchar_t *text, long sapiRate, const PcmFormat &f) {
+    constexpr size_t kMaxBytes = 16u * 1024u * 1024u;   // hard cap whatever the format
+    constexpr double kMaxSeconds = 30.0;
+    constexpr double kAmplitude = 600.0 / 32767.0;     // about -35 dBFS
+    constexpr double kTwoPi = 6.283185307179586;
+    double speed = std::pow(1.12, static_cast<double>(sapiRate));
+    if (speed < 0.25) speed = 0.25;
+    if (speed > 4.0) speed = 4.0;
+    const double msPerChar = 75.0 / speed, gapMs = 120.0 / speed, edgeMs = 60.0;
+    const long frameBytes = f.blockAlign();
+    const size_t maxFrames = static_cast<size_t>(kMaxSeconds * static_cast<double>(f.sampleRate));
+    size_t written = 0;
+
+    auto emit = [&](double ms, bool tone) {
+        size_t frames = static_cast<size_t>(ms * static_cast<double>(f.sampleRate) / 1000.0);
+        if (written + frames > maxFrames) frames = maxFrames - written;
+        if (out.size() + frames * static_cast<size_t>(frameBytes) > kMaxBytes) return;
+        const size_t fade = static_cast<size_t>(f.sampleRate / 100); // 10 ms, no clicks
+        for (size_t i = 0; i < frames; ++i) {
+            double v = 0.0;
+            if (tone) {
+                double env = 1.0;
+                if (i < fade) env = static_cast<double>(i) / static_cast<double>(fade);
+                else if (frames - i < fade) env = static_cast<double>(frames - i) / static_cast<double>(fade);
+                v = kAmplitude * env * std::sin(kTwoPi * 140.0 * static_cast<double>(i) / static_cast<double>(f.sampleRate));
+            }
+            for (long c = 0; c < f.channels; ++c) {
+                if (f.bits == 16) {
+                    const int16_t sample = static_cast<int16_t>(std::lround(v * 32767.0));
+                    out.push_back(static_cast<unsigned char>(sample & 0xFF));
+                    out.push_back(static_cast<unsigned char>((sample >> 8) & 0xFF));
+                } else {
+                    out.push_back(static_cast<unsigned char>(128 + std::lround(v * 127.0)));
+                }
+            }
+        }
+        written += frames;
+    };
+
+    emit(edgeMs, false);
+    size_t words = 0;
+    for (const wchar_t *p = text ? text : L""; *p && written < maxFrames;) {
+        while (*p && iswspace(*p)) ++p;
+        size_t len = 0;
+        while (p[len] && !iswspace(p[len])) ++len;
+        if (len == 0) break;
+        if (words++ > 0) emit(gapMs, false);
+        const double ms = static_cast<double>(len) * msPerChar;
+        emit(ms < 120.0 ? 120.0 : ms, true);
+        p += len;
+    }
+    emit(edgeMs, false);
+}
+
+/**
+ * Late-bound SpWaveFormatEx describing the PCM layout of an audio format type. Values a game sets are kept.
  */
 class VoxDeckWaveFormat final : public VoxDeckDispatchBase<IDispatch> {
 public:
@@ -935,12 +1063,21 @@ public:
         return S_OK;
     }
 
+    explicit VoxDeckWaveFormat(long type) {
+        const PcmFormat f = pcm_from_type(type);
+        m_values[1] = f.channels;
+        m_values[2] = f.sampleRate;
+        m_values[3] = f.sampleRate * f.blockAlign();
+        m_values[4] = f.blockAlign();
+        m_values[5] = f.bits;
+    }
+
 private:
     // FormatTag, Channels, SamplesPerSec, AvgBytesPerSec, BlockAlign, BitsPerSample
     long m_values[6] = {1, 1, 22050, 44100, 2, 16};
 };
 
-IDispatch *new_wave_format() { return new (std::nothrow) VoxDeckWaveFormat(); }
+IDispatch *new_wave_format(long type) { return new (std::nothrow) VoxDeckWaveFormat(type); }
 
 /** ISpeechAudioFormat: remembers the type a game sets and otherwise does nothing. */
 class VoxDeckAudioFormat final : public VoxDeckDispatchBase<ISpeechAudioFormatBinary> {
@@ -957,7 +1094,7 @@ public:
     HRESULT STDMETHODCALLTYPE put_Guid(BSTR) override { return S_OK; }
     HRESULT STDMETHODCALLTYPE GetWaveFormatEx(IDispatch **w) override {
         if (!w) return E_POINTER;
-        *w = new_wave_format();
+        *w = new_wave_format(m_type);
         return *w ? S_OK : E_OUTOFMEMORY;
     }
     HRESULT STDMETHODCALLTYPE SetWaveFormatEx(IDispatch *) override { return S_OK; }
@@ -980,7 +1117,7 @@ public:
                 result->lVal = m_type;
             }
         } else if (id == DISPID_SAFGetWaveFormatEx && result) {
-            result->pdispVal = new_wave_format();
+            result->pdispVal = new_wave_format(m_type);
             if (result->pdispVal) result->vt = VT_DISPATCH;
         } else if (id == DISPID_SAFGuid && result && !(flags & DISPATCH_PROPERTYPUT)) {
             result->vt = VT_BSTR;
@@ -1003,6 +1140,7 @@ public:
     ~VoxDeckSpMemoryStream() override { if (m_format) m_format->Release(); }
 
     HRESULT STDMETHODCALLTYPE QueryInterface(REFIID riid, void **ppv) override {
+        if (IsEqualIID(riid, IID_VoxDeckStreamInternal)) return query_impl(riid, riid, ppv);
         if (IsEqualIID(riid, IID_ISpeechBaseStream_Local)) {
             HRESULT hr = query_impl(IID_IDispatch, IID_IDispatch, ppv);
             trace_iid("SpMemoryStream", riid, hr);
@@ -1018,35 +1156,81 @@ public:
         *f = m_format;
         return S_OK;
     }
-    HRESULT STDMETHODCALLTYPE putref_Format(ISpeechAudioFormatBinary *) override { return S_OK; }
-    HRESULT STDMETHODCALLTYPE Read(VARIANT *buffer, long, long *bytesRead) override {
-        if (bytesRead) *bytesRead = 0;
-        return buffer ? make_empty_byte_array(buffer) : S_OK;
-    }
-    HRESULT STDMETHODCALLTYPE Write(VARIANT buffer, long *bytesWritten) override {
-        long n = 0;
-        VARIANT v;
-        VariantInit(&v);
-        if (SUCCEEDED(VariantCopyInd(&v, &buffer)) && (v.vt & VT_ARRAY) && v.parray) {
-            LONG lo = 0, hi = -1;
-            SafeArrayGetLBound(v.parray, 1, &lo);
-            SafeArrayGetUBound(v.parray, 1, &hi);
-            n = hi - lo + 1;
+    HRESULT STDMETHODCALLTYPE putref_Format(ISpeechAudioFormatBinary *format) override {
+        // `stream.Format = other.Format`: take on the other format's type.
+        long type = 0;
+        if (format && SUCCEEDED(format->get_Type(&type))) {
+            ISpeechAudioFormatBinary *own = nullptr;
+            if (SUCCEEDED(get_Format(&own)) && own) {
+                own->put_Type(type);
+                own->Release();
+            }
         }
-        VariantClear(&v);
-        if (bytesWritten) *bytesWritten = n > 0 ? n : 0;
         return S_OK;
     }
-    HRESULT STDMETHODCALLTYPE Seek(VARIANT, long, VARIANT *newPos) override {
+    HRESULT STDMETHODCALLTYPE Read(VARIANT *buffer, long count, long *bytesRead) override {
+        if (bytesRead) *bytesRead = 0;
+        if (!buffer) return S_OK;
+        size_t n = 0;
+        if (count > 0 && m_pos < m_data.size()) {
+            n = m_data.size() - m_pos;
+            if (static_cast<size_t>(count) < n) n = static_cast<size_t>(count);
+        }
+        HRESULT hr = make_byte_array(buffer, m_data.data() + (n ? m_pos : 0), n);
+        if (SUCCEEDED(hr)) {
+            m_pos += n;
+            if (bytesRead) *bytesRead = static_cast<long>(n);
+        }
+        return hr;
+    }
+    HRESULT STDMETHODCALLTYPE Write(VARIANT buffer, long *bytesWritten) override {
+        if (bytesWritten) *bytesWritten = 0;
+        std::vector<unsigned char> bytes;
+        if (!copy_bytes(buffer, bytes)) return S_OK;
+        if (m_pos > m_data.size()) m_pos = m_data.size();
+        if (m_pos + bytes.size() > m_data.size()) m_data.resize(m_pos + bytes.size());
+        std::memcpy(m_data.data() + m_pos, bytes.data(), bytes.size());
+        m_pos += bytes.size();
+        if (bytesWritten) *bytesWritten = static_cast<long>(bytes.size());
+        return S_OK;
+    }
+    HRESULT STDMETHODCALLTYPE Seek(VARIANT position, long origin, VARIANT *newPos) override {
+        long offset = 0;
+        arg_long(&position, offset);
+        long long base = origin == 1 ? static_cast<long long>(m_pos)
+                       : origin == 2 ? static_cast<long long>(m_data.size()) : 0;
+        long long target = base + offset;
+        if (target < 0) target = 0;
+        if (target > static_cast<long long>(m_data.size())) target = static_cast<long long>(m_data.size());
+        m_pos = static_cast<size_t>(target);
         if (newPos) {
             VariantInit(newPos);
             newPos->vt = VT_I4;
-            newPos->lVal = 0;
+            newPos->lVal = static_cast<long>(m_pos);
         }
         return S_OK;
     }
-    HRESULT STDMETHODCALLTYPE SetData(VARIANT) override { return S_OK; }
-    HRESULT STDMETHODCALLTYPE GetData(VARIANT *data) override { return make_empty_byte_array(data); }
+    HRESULT STDMETHODCALLTYPE SetData(VARIANT data) override {
+        std::vector<unsigned char> bytes;
+        if (copy_bytes(data, bytes)) {
+            m_data.swap(bytes);
+            m_pos = 0;
+        }
+        return S_OK;
+    }
+    HRESULT STDMETHODCALLTYPE GetData(VARIANT *data) override {
+        return make_byte_array(data, m_data.data(), m_data.size());
+    }
+
+    /** Called by SpVoice::Speak when this stream is its output: append stand-in audio for the text. */
+    void render_placeholder(const wchar_t *text, long sapiRate) {
+        if (m_isDefaultOutput) return; // the "sound card": nothing to store
+        long type = 22;
+        if (m_format) m_format->get_Type(&type);
+        append_placeholder_speech(m_data, text, sapiRate, pcm_from_type(type));
+        trace("voxdeck-sapi: stand-in audio now %u bytes\n", static_cast<unsigned>(m_data.size()));
+    }
+    void mark_default_output() { m_isDefaultOutput = true; }
 
     HRESULT STDMETHODCALLTYPE GetIDsOfNames(REFIID, LPOLESTR *names, UINT count, LCID, DISPID *ids) override {
         static constexpr DispName kNames[] = {
@@ -1060,7 +1244,16 @@ public:
         if (result) VariantInit(result);
         switch (id) {
             case DISPID_SBSFormat:
-                if (result && !(flags & (DISPATCH_PROPERTYPUT | DISPATCH_PROPERTYPUTREF))) {
+                if (flags & (DISPATCH_PROPERTYPUT | DISPATCH_PROPERTYPUTREF)) {
+                    if (IUnknown *obj = arg_object(put_value(params))) {
+                        ISpeechAudioFormatBinary *other = nullptr;
+                        if (SUCCEEDED(obj->QueryInterface(IID_ISpeechAudioFormat_Local, reinterpret_cast<void **>(&other)))) {
+                            putref_Format(other);
+                            other->Release();
+                        }
+                        obj->Release();
+                    }
+                } else if (result) {
                     ISpeechAudioFormatBinary *f = nullptr;
                     if (SUCCEEDED(get_Format(&f)) && f) {
                         result->vt = VT_DISPATCH;
@@ -1071,11 +1264,13 @@ public:
             case DISPID_SBSRead: {
                 // Read(Buffer, NumberOfBytes) returns bytes read; Buffer is ByRef (last arg first).
                 VARIANT *buf = dispatch_arg(params, 0);
+                long count = 0, got = 0;
+                arg_long(dispatch_arg(params, 1), count);
                 if (buf && buf->vt == (VT_BYREF | VT_VARIANT) && buf->pvarVal) {
                     VariantClear(buf->pvarVal);
-                    make_empty_byte_array(buf->pvarVal);
+                    Read(buf->pvarVal, count, &got);
                 }
-                if (result) { result->vt = VT_I4; result->lVal = 0; }
+                if (result) { result->vt = VT_I4; result->lVal = got; }
                 return S_OK;
             }
             case DISPID_SBSWrite: {
@@ -1084,11 +1279,20 @@ public:
                 if (result) { result->vt = VT_I4; result->lVal = written; }
                 return S_OK;
             }
-            case DISPID_SBSSeek:
-                if (result) { result->vt = VT_I4; result->lVal = 0; }
+            case DISPID_SBSSeek: {
+                VARIANT *pos = dispatch_arg(params, 0);
+                long origin = 0;
+                arg_long(dispatch_arg(params, 1), origin);
+                VARIANT zero;
+                VariantInit(&zero);
+                zero.vt = VT_I4;
+                return Seek(pos ? *pos : zero, origin, result);
+            }
+            case DISPID_SMSSetData:
+                if (VARIANT *data = dispatch_arg(params, 0)) SetData(*data);
                 return S_OK;
             case DISPID_SMSGetData:
-                return result ? make_empty_byte_array(result) : S_OK;
+                return result ? GetData(result) : S_OK;
             default:
                 return S_OK;
         }
@@ -1096,6 +1300,9 @@ public:
 
 private:
     VoxDeckAudioFormat *m_format = nullptr;
+    std::vector<unsigned char> m_data;
+    size_t m_pos = 0;
+    bool m_isDefaultOutput = false;
 };
 
 /** `For Each` support for the token list. Defined below. */
@@ -1162,7 +1369,22 @@ private:
 IDispatch *new_voice_info() { return new (std::nothrow) VoxDeckVoiceInfo(); }
 
 IUnknown *new_default_output() {
-    return static_cast<ISpeechMemoryStreamBinary *>(new (std::nothrow) VoxDeckSpMemoryStream());
+    VoxDeckSpMemoryStream *stream = new (std::nothrow) VoxDeckSpMemoryStream();
+    if (stream) stream->mark_default_output();
+    return static_cast<ISpeechMemoryStreamBinary *>(stream);
+}
+
+// Private interface id that only VoxDeck's own memory streams answer to.
+// {7A3C5E2B-9D41-4F6A-B8E3-5C1D2A9F0E47}
+const GUID IID_VoxDeckStreamInternal = {0x7A3C5E2B, 0x9D41, 0x4F6A, {0xB8, 0xE3, 0x5C, 0x1D, 0x2A, 0x9F, 0x0E, 0x47}};
+
+void render_into_output(IUnknown *output, const wchar_t *text, long sapiRate) {
+    if (!output) return;
+    void *raw = nullptr;
+    if (FAILED(output->QueryInterface(IID_VoxDeckStreamInternal, &raw)) || !raw) return;
+    VoxDeckSpMemoryStream *stream = static_cast<VoxDeckSpMemoryStream *>(static_cast<ISpeechMemoryStreamBinary *>(raw));
+    stream->render_placeholder(text, sapiRate);
+    stream->Release();
 }
 
 /** Enumerates the single stand-in voice, for `For Each token In voice.GetVoices()`. */
