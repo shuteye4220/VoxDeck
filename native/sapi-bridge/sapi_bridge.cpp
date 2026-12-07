@@ -354,6 +354,38 @@ void set_text(VARIANT *res, const wchar_t *value) {
     res->vt = res->bstrVal ? VT_BSTR : VT_EMPTY;
 }
 
+/**
+ * True for warm-up text a game renders only to measure or slice, never to say: the alphabet or
+ * digits in order, forwards or backwards ("a b c d ...", "zyxw...", "0 1 2 ... 9"). Real game text
+ * almost never holds 8 letters or 10 digits in sequence.
+ */
+bool looks_like_calibration(const wchar_t *text) {
+    if (!text) return false;
+    int run = 1, step = 0;
+    wchar_t prev = 0;
+    for (const wchar_t *p = text; *p; ++p) {
+        wchar_t c = *p;
+        if (c >= L'A' && c <= L'Z') c = static_cast<wchar_t>(c - L'A' + L'a');
+        const bool letter = c >= L'a' && c <= L'z', digit = c >= L'0' && c <= L'9';
+        if (!letter && !digit) continue; // separators don't break a run
+        const bool sameClass = prev && ((letter && prev >= L'a' && prev <= L'z') || (digit && prev >= L'0' && prev <= L'9'));
+        const int d = sameClass ? static_cast<int>(c) - static_cast<int>(prev) : 0;
+        if ((d == 1 || d == -1) && (step == 0 || d == step)) {
+            ++run;
+            step = d;
+        } else if (d == 1 || d == -1) {
+            run = 2; // direction changed: "...x y z y x..." starts a new run
+            step = d;
+        } else {
+            run = 1;
+            step = 0;
+        }
+        if ((letter && run >= 8) || (digit && run >= 10)) return true;
+        prev = c;
+    }
+    return false;
+}
+
 void bridge_speak(const wchar_t *wtext, DWORD flags, long sapiRate, unsigned short sapiVol) {
     const bool purge = (flags & SPF_PURGEBEFORESPEAK) != 0;
     const bool isXml = (flags & SPF_IS_XML) != 0;
@@ -480,6 +512,8 @@ IDispatch *new_voice_info();
 IUnknown *new_default_output();
 /** If `output` is one of VoxDeck's memory streams, append stand-in audio for `text` to it. */
 void render_into_output(IUnknown *output, const wchar_t *text, long sapiRate);
+/** True if `output` is a memory stream the game made (not the stand-in sound card). */
+bool is_memory_output(IUnknown *output);
 extern const GUID IID_VoxDeckStreamInternal;
 
 class VoxDeckSpVoice final : public ISpVoiceBinary, public ISpeechVoiceBinary {
@@ -575,7 +609,13 @@ public:
         trace("voxdeck-sapi: SpVoice Speak called\n");
         ULONG num = static_cast<ULONG>(InterlockedIncrement(&m_streamNum));
         if (pulStreamNumber) *pulStreamNumber = num;
-        bridge_speak(pwcs, dwFlags, m_rate, m_volume);
+        // A warm-up string rendered into memory is the game's own calibration: give it audio, but
+        // don't read it aloud.
+        if (m_outputStream && looks_like_calibration(pwcs) && is_memory_output(m_outputStream)) {
+            trace("voxdeck-sapi: warm-up text rendered to memory, not spoken\n");
+        } else {
+            bridge_speak(pwcs, dwFlags, m_rate, m_volume);
+        }
         render_into_output(m_outputStream, pwcs, m_rate);
         return S_OK;
     }
@@ -978,13 +1018,13 @@ PcmFormat pcm_from_type(long type) {
 /**
  * Stand-in for the audio SAPI would have rendered. Games that render speech into memory measure,
  * trim or split that audio, and stall when it's empty. This gives them speech-shaped audio
- * instead: one quiet 140 Hz burst per word, sized to the word, with pauses between words, at about
+ * instead: one very quiet 100 Hz burst per word, sized to the word, with pauses between words, at about
  * the length real speech would run. The real speech comes from VoxDeck; this is felt more than heard.
  */
 void append_placeholder_speech(std::vector<unsigned char> &out, const wchar_t *text, long sapiRate, const PcmFormat &f) {
     constexpr size_t kMaxBytes = 16u * 1024u * 1024u;   // hard cap whatever the format
     constexpr double kMaxSeconds = 30.0;
-    constexpr double kAmplitude = 600.0 / 32767.0;     // about -35 dBFS
+    constexpr double kAmplitude = 200.0 / 32767.0;     // about -44 dBFS
     constexpr double kTwoPi = 6.283185307179586;
     double speed = std::pow(1.12, static_cast<double>(sapiRate));
     if (speed < 0.25) speed = 0.25;
@@ -1005,7 +1045,7 @@ void append_placeholder_speech(std::vector<unsigned char> &out, const wchar_t *t
                 double env = 1.0;
                 if (i < fade) env = static_cast<double>(i) / static_cast<double>(fade);
                 else if (frames - i < fade) env = static_cast<double>(frames - i) / static_cast<double>(fade);
-                v = kAmplitude * env * std::sin(kTwoPi * 140.0 * static_cast<double>(i) / static_cast<double>(f.sampleRate));
+                v = kAmplitude * env * std::sin(kTwoPi * 100.0 * static_cast<double>(i) / static_cast<double>(f.sampleRate));
             }
             for (long c = 0; c < f.channels; ++c) {
                 if (f.bits == 16) {
@@ -1231,6 +1271,7 @@ public:
         trace("voxdeck-sapi: stand-in audio now %u bytes\n", static_cast<unsigned>(m_data.size()));
     }
     void mark_default_output() { m_isDefaultOutput = true; }
+    bool is_default_output() const { return m_isDefaultOutput; }
 
     HRESULT STDMETHODCALLTYPE GetIDsOfNames(REFIID, LPOLESTR *names, UINT count, LCID, DISPID *ids) override {
         static constexpr DispName kNames[] = {
@@ -1377,6 +1418,17 @@ IUnknown *new_default_output() {
 // Private interface id that only VoxDeck's own memory streams answer to.
 // {7A3C5E2B-9D41-4F6A-B8E3-5C1D2A9F0E47}
 const GUID IID_VoxDeckStreamInternal = {0x7A3C5E2B, 0x9D41, 0x4F6A, {0xB8, 0xE3, 0x5C, 0x1D, 0x2A, 0x9F, 0x0E, 0x47}};
+
+bool is_memory_output(IUnknown *output) {
+    if (!output) return false;
+    void *raw = nullptr;
+    // Not one of ours: some other stream object the game supplied, which is memory too.
+    if (FAILED(output->QueryInterface(IID_VoxDeckStreamInternal, &raw)) || !raw) return true;
+    VoxDeckSpMemoryStream *stream = static_cast<VoxDeckSpMemoryStream *>(static_cast<ISpeechMemoryStreamBinary *>(raw));
+    const bool memory = !stream->is_default_output();
+    stream->Release();
+    return memory;
+}
 
 void render_into_output(IUnknown *output, const wchar_t *text, long sapiRate) {
     if (!output) return;
