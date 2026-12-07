@@ -154,7 +154,7 @@ void load_config() {
 }
 
 // Diagnostics for the Wine log (channel "debugstr"). Capped so a chatty game can't flood the log.
-LONG g_traceBudget = 300;
+LONG g_traceBudget = 800;
 void trace(const char *fmt, ...) {
     if (InterlockedDecrement(&g_traceBudget) < 0) return;
     char buf[400];
@@ -163,6 +163,15 @@ void trace(const char *fmt, ...) {
     std::vsnprintf(buf, sizeof(buf), fmt, ap);
     va_end(ap);
     OutputDebugStringA(buf);
+}
+
+/** Logs an interface request that isn't plain IUnknown/IDispatch, so the log shows how a game talks to SAPI. */
+void trace_iid(const char *who, REFIID riid, HRESULT hr) {
+    if (IsEqualIID(riid, IID_IUnknown) || IsEqualIID(riid, IID_IDispatch)) return;
+    trace("voxdeck-sapi: %s asked for interface {%08lX-%04X-%04X-%02X%02X-%02X%02X%02X%02X%02X%02X}: %s\n",
+          who, static_cast<unsigned long>(riid.Data1), riid.Data2, riid.Data3,
+          riid.Data4[0], riid.Data4[1], riid.Data4[2], riid.Data4[3], riid.Data4[4], riid.Data4[5],
+          riid.Data4[6], riid.Data4[7], SUCCEEDED(hr) ? "given" : "not supported");
 }
 
 void close_socket_locked() {
@@ -175,14 +184,20 @@ void close_socket_locked() {
 bool ensure_connected_locked() {
     if (!g_wsaInit) {
         WSADATA wsa{};
-        if (WSAStartup(MAKEWORD(2, 2), &wsa) != 0) return false;
+        if (WSAStartup(MAKEWORD(2, 2), &wsa) != 0) {
+            trace("voxdeck-sapi: WSAStartup failed\n");
+            return false;
+        }
         g_wsaInit = TRUE;
         load_config();
     }
     if (g_sock != INVALID_SOCKET) return true;
 
     SOCKET s = socket(AF_INET, SOCK_STREAM, IPPROTO_TCP);
-    if (s == INVALID_SOCKET) return false;
+    if (s == INVALID_SOCKET) {
+        trace("voxdeck-sapi: socket() failed (error %d)\n", WSAGetLastError());
+        return false;
+    }
     int nodelay = 1;
     setsockopt(s, IPPROTO_TCP, TCP_NODELAY, reinterpret_cast<const char *>(&nodelay), sizeof(nodelay));
     DWORD timeout = SOCKET_TIMEOUT_MS;
@@ -205,7 +220,10 @@ bool ensure_connected_locked() {
 }
 
 void send_line(const std::string &line) {
-    if (!g_lockInit) return;
+    if (!g_lockInit) {
+        trace("voxdeck-sapi: not initialised, speech dropped\n");
+        return;
+    }
     EnterCriticalSection(&g_lock);
     for (int attempt = 0; attempt < 2; ++attempt) {
         if (!ensure_connected_locked()) break;
@@ -214,7 +232,11 @@ void send_line(const std::string &line) {
         bool ok = true;
         while (rem > 0) {
             int sent = send(g_sock, p, rem, 0);
-            if (sent <= 0) { ok = false; break; }
+            if (sent <= 0) {
+                trace("voxdeck-sapi: send failed (error %d)\n", WSAGetLastError());
+                ok = false;
+                break;
+            }
             p += sent;
             rem -= sent;
         }
@@ -335,6 +357,8 @@ void bridge_speak(const wchar_t *wtext, DWORD flags, long sapiRate, unsigned sho
     const bool purge = (flags & SPF_PURGEBEFORESPEAK) != 0;
     const bool isXml = (flags & SPF_IS_XML) != 0;
     std::string text = to_utf8(wtext);
+    trace("voxdeck-sapi: sending %u bytes of text (flags %lu)\n", static_cast<unsigned>(text.size()),
+          static_cast<unsigned long>(flags));
 
     if (text.empty()) {
         if (purge) {
@@ -467,6 +491,11 @@ public:
 
     // IUnknown
     HRESULT STDMETHODCALLTYPE QueryInterface(REFIID riid, void **ppv) override {
+        HRESULT hr = query_voice(riid, ppv);
+        trace_iid("SpVoice", riid, hr);
+        return hr;
+    }
+    HRESULT query_voice(REFIID riid, void **ppv) {
         if (!ppv) return E_POINTER;
         *ppv = nullptr;
         if (IsEqualIID(riid, IID_IUnknown) ||
@@ -516,7 +545,10 @@ public:
     }
 
     // ISpVoice
-    HRESULT STDMETHODCALLTYPE SetOutput(IUnknown *, BOOL) override { return S_OK; }
+    HRESULT STDMETHODCALLTYPE SetOutput(IUnknown *, BOOL) override {
+        trace("voxdeck-sapi: SpVoice SetOutput (early-bound)\n");
+        return S_OK;
+    }
     HRESULT STDMETHODCALLTYPE GetOutputObjectToken(void **pp) override {
         if (pp) *pp = nullptr;
         return S_FALSE;
@@ -534,6 +566,7 @@ public:
     }
 
     HRESULT STDMETHODCALLTYPE Speak(LPCWSTR pwcs, DWORD dwFlags, ULONG *pulStreamNumber) override {
+        trace("voxdeck-sapi: SpVoice Speak called\n");
         ULONG num = static_cast<ULONG>(InterlockedIncrement(&m_streamNum));
         if (pulStreamNumber) *pulStreamNumber = num;
         bridge_speak(pwcs, dwFlags, m_rate, m_volume);
@@ -541,6 +574,7 @@ public:
     }
 
     HRESULT STDMETHODCALLTYPE SpeakStream(void *, DWORD, ULONG *pulStreamNumber) override {
+        trace("voxdeck-sapi: SpVoice SpeakStream called (no text to send)\n");
         ULONG num = static_cast<ULONG>(InterlockedIncrement(&m_streamNum));
         if (pulStreamNumber) *pulStreamNumber = num;
         return S_OK;
@@ -672,6 +706,8 @@ public:
                                      DISPPARAMS *p, VARIANT *res, EXCEPINFO *, UINT *) override {
         if (res) VariantInit(res);
         const bool put = (wFlags & (DISPATCH_PROPERTYPUT | DISPATCH_PROPERTYPUTREF)) != 0;
+        trace("voxdeck-sapi: SpVoice call %ld (%s, %u arguments)\n", static_cast<long>(id),
+              put ? "set" : "get/call", p ? p->cArgs : 0u);
         long n = 0;
         switch (id) {
             case DISPID_SVSpeak: {
@@ -838,7 +874,12 @@ public:
 protected:
     VoxDeckDispatchBase() : m_ref(1) { InterlockedIncrement(&g_moduleRefs); }
     virtual ~VoxDeckDispatchBase() { InterlockedDecrement(&g_moduleRefs); }
-    HRESULT query(REFIID riid, const GUID &own, void **ppv) {
+    HRESULT query(REFIID riid, const GUID &own, void **ppv, const char *who) {
+        HRESULT hr = query_impl(riid, own, ppv);
+        trace_iid(who, riid, hr);
+        return hr;
+    }
+    HRESULT query_impl(REFIID riid, const GUID &own, void **ppv) {
         if (!ppv) return E_POINTER;
         *ppv = nullptr;
         if (IsEqualIID(riid, IID_IUnknown) || IsEqualIID(riid, IID_IDispatch) || IsEqualIID(riid, own)) {
@@ -857,7 +898,7 @@ private:
 class VoxDeckAudioFormat final : public VoxDeckDispatchBase<ISpeechAudioFormatBinary> {
 public:
     HRESULT STDMETHODCALLTYPE QueryInterface(REFIID riid, void **ppv) override {
-        return query(riid, IID_ISpeechAudioFormat_Local, ppv);
+        return query(riid, IID_ISpeechAudioFormat_Local, ppv, "SpAudioFormat");
     }
     HRESULT STDMETHODCALLTYPE get_Type(long *t) override { if (t) *t = m_type; return S_OK; }
     HRESULT STDMETHODCALLTYPE put_Type(long t) override { m_type = t; return S_OK; }
@@ -907,8 +948,12 @@ public:
     ~VoxDeckSpMemoryStream() override { if (m_format) m_format->Release(); }
 
     HRESULT STDMETHODCALLTYPE QueryInterface(REFIID riid, void **ppv) override {
-        if (IsEqualIID(riid, IID_ISpeechBaseStream_Local)) return query(IID_IDispatch, IID_IDispatch, ppv);
-        return query(riid, IID_ISpeechMemoryStream_Local, ppv);
+        if (IsEqualIID(riid, IID_ISpeechBaseStream_Local)) {
+            HRESULT hr = query_impl(IID_IDispatch, IID_IDispatch, ppv);
+            trace_iid("SpMemoryStream", riid, hr);
+            return hr;
+        }
+        return query(riid, IID_ISpeechMemoryStream_Local, ppv, "SpMemoryStream");
     }
     HRESULT STDMETHODCALLTYPE get_Format(ISpeechAudioFormatBinary **f) override {
         if (!f) return E_POINTER;
@@ -1007,7 +1052,7 @@ IUnknown *new_voice_enum(ULONG position);
 class VoxDeckVoiceInfo final : public VoxDeckDispatchBase<IDispatch> {
 public:
     HRESULT STDMETHODCALLTYPE QueryInterface(REFIID riid, void **ppv) override {
-        return query(riid, IID_IDispatch, ppv);
+        return query(riid, IID_IDispatch, ppv, "SpVoiceInfo");
     }
     HRESULT STDMETHODCALLTYPE GetIDsOfNames(REFIID, LPOLESTR *names, UINT count, LCID, DISPID *ids) override {
         return lookup_names("SpVoiceInfo", kInfoNames, names, count, ids);
