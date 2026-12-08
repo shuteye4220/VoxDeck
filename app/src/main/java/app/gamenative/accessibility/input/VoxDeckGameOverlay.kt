@@ -57,6 +57,7 @@ import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
+import app.gamenative.BuildConfig
 import app.gamenative.accessibility.ocr.VoxDeckScreenText
 import app.gamenative.accessibility.speech.VoxDeckSpeechBridgeServer
 import app.gamenative.accessibility.speech.VoxDeckSpeechRouter
@@ -90,7 +91,8 @@ fun VoxDeckGameOverlay(
         am?.isEnabled == true
     }
 
-    var overlayEnabled by remember { mutableStateOf(accessibilityEnabled) }
+    // VoxDeck Sense is played from the BrailleSense keyboard, with nothing to touch.
+    var overlayEnabled by remember { mutableStateOf(accessibilityEnabled && !BuildConfig.SENSE) }
     var padMode by remember { mutableStateOf(VoxDeckPlayPadView.PadMode.GESTURE) }
     var preferredBackend by remember { mutableStateOf(VoxDeckSpeechRouter.preferredBackend) }
     var internalShowPauseDialog by remember { mutableStateOf(false) }
@@ -110,6 +112,7 @@ fun VoxDeckGameOverlay(
     // BrailleSense mode: keys go to these dialogs, not the game, while one is open.
     val brailleSenseAvailable = remember { BrailleSenseBridge.isAvailable() }
     var brailleSenseOn by remember { mutableStateOf(BrailleSenseBridge.isEnabled(context)) }
+    var doubleHold by remember { mutableStateOf(BrailleSenseBridge.isDoubleHold(context)) }
     SideEffect {
         BrailleSenseBridge.overlayDialogOpen =
             showTextDialog || showHistoryDialog || showHelpDialog || showScreenTextDialog
@@ -170,7 +173,8 @@ fun VoxDeckGameOverlay(
     }
 
     LaunchedEffect(pauseDialogVisible) {
-        if (pauseDialogVisible) {
+        // VoxDeck Sense reads the menu itself.
+        if (pauseDialogVisible && !BuildConfig.SENSE) {
             VoxDeckSpeechRouter.announce("VoxDeck Game Menu")
         }
     }
@@ -287,6 +291,11 @@ fun VoxDeckGameOverlay(
                     if (next) "BrailleSense keyboard on" else "BrailleSense keyboard off",
                 )
             },
+            doubleHold = doubleHold,
+            onToggleDoubleHold = {
+                doubleHold = !doubleHold
+                BrailleSenseBridge.setDoubleHold(context, doubleHold)
+            },
             onSelectMode = { nextMode ->
                 padMode = nextMode
                 VoxDeckSpeechRouter.announce("Input mode: ${nextMode.label}")
@@ -393,6 +402,8 @@ private fun VoxDeckPauseDialog(
     onToggleLowLatencyAudio: (() -> Unit)?,
     brailleSenseOn: Boolean?, // null when this isn't a BrailleSense
     onToggleBrailleSense: () -> Unit,
+    doubleHold: Boolean,
+    onToggleDoubleHold: () -> Unit,
     onSelectMode: (VoxDeckPlayPadView.PadMode) -> Unit,
     onToggleSpeechBackend: () -> Unit,
     onOpenTextEntry: () -> Unit,
@@ -419,17 +430,19 @@ private fun VoxDeckPauseDialog(
                 verticalArrangement = Arrangement.spacedBy(8.dp),
                 modifier = Modifier.verticalScroll(rememberScrollState()),
             ) {
-                Text(
-                    text = "Current input mode: ${currentMode.label}",
-                    style = MaterialTheme.typography.bodyMedium,
-                )
-                VoxDeckPlayPadView.PadMode.entries.forEach { mode ->
-                    OutlinedButton(
-                        onClick = { onSelectMode(mode) },
-                        modifier = Modifier.fillMaxWidth(),
-                    ) {
-                        val suffix = if (mode == currentMode) " (Selected)" else ""
-                        Text("${mode.label}$suffix")
+                if (!BuildConfig.SENSE) {
+                    Text(
+                        text = "Current input mode: ${currentMode.label}",
+                        style = MaterialTheme.typography.bodyMedium,
+                    )
+                    VoxDeckPlayPadView.PadMode.entries.forEach { mode ->
+                        OutlinedButton(
+                            onClick = { onSelectMode(mode) },
+                            modifier = Modifier.fillMaxWidth(),
+                        ) {
+                            val suffix = if (mode == currentMode) " (Selected)" else ""
+                            Text("${mode.label}$suffix")
+                        }
                     }
                 }
                 Button(onClick = onOpenTextEntry, modifier = Modifier.fillMaxWidth()) {
@@ -438,10 +451,16 @@ private fun VoxDeckPauseDialog(
                 Button(onClick = onReadScreenText, modifier = Modifier.fillMaxWidth()) {
                     Text("Read Screen Text")
                 }
-                OutlinedButton(onClick = onToggleSpeechBackend, modifier = Modifier.fillMaxWidth()) {
-                    Text("Speech: ${preferredBackend.label}")
+                if (BuildConfig.SENSE) {
+                    OutlinedButton(onClick = onToggleDoubleHold, modifier = Modifier.fillMaxWidth()) {
+                        Text("Double-Press Arrows to Hold: ${if (doubleHold) "On" else "Off"}")
+                    }
+                } else {
+                    OutlinedButton(onClick = onToggleSpeechBackend, modifier = Modifier.fillMaxWidth()) {
+                        Text("Speech: ${preferredBackend.label}")
+                    }
                 }
-                if (brailleSenseOn != null) {
+                if (brailleSenseOn != null && !BuildConfig.SENSE) {
                     OutlinedButton(onClick = onToggleBrailleSense, modifier = Modifier.fillMaxWidth()) {
                         Text("BrailleSense Keyboard: ${if (brailleSenseOn) "On" else "Off"}")
                     }
@@ -459,7 +478,7 @@ private fun VoxDeckPauseDialog(
                     Text("Speech History")
                 }
                 OutlinedButton(onClick = onOpenHelp, modifier = Modifier.fillMaxWidth()) {
-                    Text("Controls & Gestures Help")
+                    Text(if (BuildConfig.SENSE) "Keys Help" else "Controls & Gestures Help")
                 }
                 OutlinedButton(onClick = onTestSpeech, modifier = Modifier.fillMaxWidth()) {
                     Text("Test Speech Bridge")
@@ -467,8 +486,10 @@ private fun VoxDeckPauseDialog(
                 OutlinedButton(onClick = onOpenGameNativeMenu, modifier = Modifier.fillMaxWidth()) {
                     Text("Advanced Container Menu")
                 }
-                OutlinedButton(onClick = onToggleOverlay, modifier = Modifier.fillMaxWidth()) {
-                    Text(if (overlayEnabled) "Hide VoxDeck Overlay" else "Show VoxDeck Overlay")
+                if (!BuildConfig.SENSE) {
+                    OutlinedButton(onClick = onToggleOverlay, modifier = Modifier.fillMaxWidth()) {
+                        Text(if (overlayEnabled) "Hide VoxDeck Overlay" else "Show VoxDeck Overlay")
+                    }
                 }
                 Button(onClick = onExitGame, modifier = Modifier.fillMaxWidth()) {
                     Text("Exit Game")

@@ -9,9 +9,12 @@ import android.os.IBinder
 import android.os.Looper
 import android.os.SystemClock
 import android.speech.tts.TextToSpeech
+import android.speech.tts.UtteranceProgressListener
+import app.gamenative.BuildConfig
 import fyi.quin.backtalk.speech.ISpeechControl as BackTalkSpeechControl
 import io.github.aaron_gh.sandfly.speech.ISpeechControl as SandFlySpeechControl
 import java.util.Locale
+import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.CopyOnWriteArrayList
 import kotlin.math.ceil
 import timber.log.Timber
@@ -196,6 +199,16 @@ object VoxDeckSpeechRouter {
     @Volatile
     var speechVolume: Float = 1.0f
 
+    /** Whether the Android voice can speak yet. */
+    val isVoiceReady: Boolean get() = ttsReady && tts != null
+
+    /** Told once the Android voice can speak. */
+    @Volatile
+    var onVoiceReady: (() -> Unit)? = null
+
+    // What to do as each utterance finishes, for speakThen.
+    private val whenDone = ConcurrentHashMap<String, () -> Unit>()
+
     private val history = CopyOnWriteArrayList<String>()
     private val coalescer = SandFlySpeechCoalescer()
     private val mainHandler: Handler by lazy { Handler(Looper.getMainLooper()) }
@@ -263,14 +276,20 @@ object VoxDeckSpeechRouter {
         initialized = true
 
         val prefs = ctx.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-        preferredBackend = PreferredBackend.fromPref(prefs.getString(KEY_PREFERRED_BACKEND, null))
+        // VoxDeck Sense speaks for itself: no screen reader is listening to hand speech to.
+        preferredBackend = if (BuildConfig.SENSE) {
+            PreferredBackend.ANDROID_TTS
+        } else {
+            PreferredBackend.fromPref(prefs.getString(KEY_PREFERRED_BACKEND, null))
+        }
         speechRate = prefs.getFloat(KEY_SPEECH_RATE, 1.0f).coerceIn(0.5f, 3.0f)
 
-        bindScreenReaderSpeech(ctx)
+        if (!BuildConfig.SENSE) bindScreenReaderSpeech(ctx)
         initAndroidTts(ctx)
     }
 
     fun setPreferredBackend(context: Context, backend: PreferredBackend) {
+        if (BuildConfig.SENSE) return
         preferredBackend = backend
         coalescer.clearPending()
         mainHandler.removeCallbacks(flushRunnable)
@@ -329,6 +348,7 @@ object VoxDeckSpeechRouter {
     @Synchronized
     fun reconnectIfNeeded(context: Context) {
         init(context)
+        if (BuildConfig.SENSE) return
         val ctx = appContext ?: return
         if (sandFlySpeech != null || backTalkSpeech != null) return
         if (sandFlyBindAccepted || backTalkBindAccepted) return
@@ -367,7 +387,9 @@ object VoxDeckSpeechRouter {
                     tts?.language = Locale.getDefault()
                     lastAppliedTtsRate = Float.NaN
                     lastAppliedTtsPitch = Float.NaN
+                    tts?.setOnUtteranceProgressListener(progressListener)
                     ttsReady = true
+                    onVoiceReady?.invoke()
                     Timber.i("[VoxDeckSpeech] Android TextToSpeech ready")
                 } else {
                     Timber.w("[VoxDeckSpeech] Android TextToSpeech init failed: status=%d", status)
@@ -513,6 +535,36 @@ object VoxDeckSpeechRouter {
             }
         }
         return false
+    }
+
+    private val progressListener = object : UtteranceProgressListener() {
+        override fun onStart(utteranceId: String?) = Unit
+
+        override fun onDone(utteranceId: String?) {
+            utteranceId?.let { whenDone.remove(it) }?.let { mainHandler.post(it) }
+        }
+
+        @Deprecated("Deprecated in Java")
+        override fun onError(utteranceId: String?) {
+            utteranceId?.let { whenDone.remove(it) }
+        }
+
+        override fun onStop(utteranceId: String?, interrupted: Boolean) {
+            utteranceId?.let { whenDone.remove(it) }
+        }
+    }
+
+    /** Speaks with the Android voice, then runs [then] on the main thread unless cut short. */
+    fun speakThen(text: String, then: () -> Unit) {
+        val engine = tts
+        if (!ttsReady || engine == null) return
+        val id = "vd_then_${System.nanoTime()}"
+        if (lastAppliedTtsRate != speechRate) {
+            engine.setSpeechRate(speechRate)
+            lastAppliedTtsRate = speechRate
+        }
+        whenDone[id] = then
+        if (engine.speak(text, TextToSpeech.QUEUE_ADD, null, id) != TextToSpeech.SUCCESS) whenDone.remove(id)
     }
 
     fun announce(text: String) {

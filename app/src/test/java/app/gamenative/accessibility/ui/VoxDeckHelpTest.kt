@@ -8,8 +8,8 @@ class VoxDeckHelpTest {
 
     @Test
     fun `help catalog covers all gesture pads, top bar, and keyboard command sections`() {
-        val sections = VoxDeckHelpContent.sections
-        assertEquals(5, sections.size)
+        val sections = VoxDeckHelpContent.touchSections
+        assertEquals(6, sections.size)
         assertTrue(sections.all { it.title.isNotBlank() && it.summary.isNotBlank() && it.entries.isNotEmpty() })
 
         val allInputs = sections.flatMap { it.entries }.map { it.input }

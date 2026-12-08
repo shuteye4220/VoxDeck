@@ -9,6 +9,7 @@ import android.os.Parcel
 import android.os.SystemClock
 import android.view.KeyCharacterMap
 import android.view.KeyEvent
+import app.gamenative.BuildConfig
 import app.gamenative.accessibility.speech.VoxDeckSpeechRouter
 import com.winlator.xserver.Keyboard
 import com.winlator.xserver.XKeycode
@@ -62,6 +63,8 @@ object BrailleSenseBridge {
 
     private const val PREFS = "voxdeck_braillesense_prefs"
     private const val KEY_ENABLED = "enabled"
+    private const val KEY_DOUBLE_HOLD = "double_press_holds"
+    private const val DOUBLE_PRESS_MS = 350L
 
     /** What a game screen gives the bridge while it's on screen. */
     class Session(
@@ -84,6 +87,9 @@ object BrailleSenseBridge {
     private var held: Press? = null
     private var pendingRelease: Runnable? = null
     private var announcedFor: Session? = null // say "on" once per game, not on every resume
+    private var doubleHoldCache: Boolean? = null
+    private var lastPress: Press? = null
+    private var lastPressAt = 0L
 
     /**
      * Set by the VoxDeck overlay while one of its own dialogs (type text, speech history, help,
@@ -109,6 +115,7 @@ object BrailleSenseBridge {
     }
 
     fun isEnabled(context: Context): Boolean {
+        if (BuildConfig.SENSE) return true
         enabledCache?.let { return it }
         val on = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getBoolean(KEY_ENABLED, true)
         enabledCache = on
@@ -127,9 +134,26 @@ object BrailleSenseBridge {
         }
     }
 
+    /** Whether pressing an arrow twice quickly holds it down until the next press. */
+    fun isDoubleHold(context: Context): Boolean = doubleHoldCache
+        ?: context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getBoolean(KEY_DOUBLE_HOLD, false)
+            .also { doubleHoldCache = it }
+
+    fun setDoubleHold(context: Context, on: Boolean) {
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putBoolean(KEY_DOUBLE_HOLD, on).apply()
+        doubleHoldCache = on
+    }
+
+    /** VoxDeck Sense: whether a game has the keyboard now, and so should be given [onKey]. */
+    fun wantsKeys(): Boolean {
+        val s = session ?: return false
+        return registered != null && !overlayDialogOpen && s.gameHasInput()
+    }
+
     /** The game screen came on screen. */
     fun start(context: Context, newSession: Session) {
         session = newSession
+        isDoubleHold(context) // so it's known by the first key
         if (isAvailable() && isEnabled(context)) register()
     }
 
@@ -158,6 +182,16 @@ object BrailleSenseBridge {
     private fun register() {
         if (registered != null) return
         val callback = Callback()
+        if (BuildConfig.SENSE) {
+            // SenseKeyHub has the keyboard, and passes on the game's keys.
+            registered = Registration(Binder(), "", callback)
+            val s = session
+            if (s != null && announcedFor !== s) {
+                announcedFor = s
+                VoxDeckSpeechRouter.speak("Game keys on. F2 opens the menu.", recordHistory = false)
+            }
+            return
+        }
         // Mark as registered at once, so presses are swallowed and handled consistently; undone if
         // registering fails.
         val pending = Registration(Binder(), "", callback)
@@ -253,14 +287,19 @@ object BrailleSenseBridge {
     // ---- Turning events into game keys (main thread) ----
 
     private fun onResponse(type: Int, text: String?) {
-        val s = session ?: return
-        if (registered == null || overlayDialogOpen || !s.gameHasInput()) return // menus get the Android keys
         if (type != TYPE_KEY || text == null) return // function-key and system events: not keys
         val parts = text.trim().split(' ')
         if (parts.size < 3) return
         val keyCode = parts[0].toIntOrNull() ?: return
         val meta = parts[1].toIntOrNull() ?: return
         val chord = parts[2].toIntOrNull() ?: return
+        onKey(keyCode, meta, chord)
+    }
+
+    /** One press of the BrailleSense keyboard, on the main thread. */
+    fun onKey(keyCode: Int, meta: Int, chord: Int) {
+        val s = session ?: return
+        if (registered == null || overlayDialogOpen || !s.gameHasInput()) return // menus get the Android keys
 
         when (chord) {
             CLOSE_APP_CHORD -> return
@@ -292,6 +331,11 @@ object BrailleSenseBridge {
                 return
             }
         }
+        val now = SystemClock.uptimeMillis()
+        if (doubleHoldCache == true && isArrow(keyCode) && press == lastPress && now - lastPressAt < DOUBLE_PRESS_MS) armed = true
+        // After a hold, the next press starts afresh.
+        lastPress = if (armed || current != null) null else press
+        lastPressAt = now
         if (!pressDown(s, press)) {
             armed = false
             return
@@ -309,6 +353,8 @@ object BrailleSenseBridge {
             main.postDelayed(release, TAP_MS)
         }
     }
+
+    private fun isArrow(keyCode: Int): Boolean = keyCode in KeyEvent.KEYCODE_DPAD_UP..KeyEvent.KEYCODE_DPAD_RIGHT
 
     /** Presses the key and its modifiers; false if the game has no such key. */
     private fun pressDown(s: Session, press: Press): Boolean {

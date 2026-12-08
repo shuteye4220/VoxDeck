@@ -117,6 +117,7 @@ class PluviaApp : SplitCompatApplication() {
 
         // Init our datastore preferences.
         PrefManager.init(this)
+        if (BuildConfig.SENSE) app.gamenative.accessibility.sense.SenseReader.install(this)
         app.gamenative.accessibility.speech.VoxDeckSpeechRouter.init(this)
         appScope.launch {
             app.gamenative.utils.ContainerUtils.setContainerDefaults(applicationContext)

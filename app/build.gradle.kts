@@ -27,6 +27,9 @@ val posthogHost: String = project.findProperty("POSTHOG_HOST") as String? ?: Sys
 val metaAppId: String = project.findProperty("META_APP_ID") as String? ?: System.getenv("META_APP_ID") ?: ""
 val productSku: String = project.findProperty("PRODUCT_SKU") as String? ?: System.getenv("PRODUCT_SKU") ?: ""
 
+// VoxDeck Sense, the self-voicing build for HIMS BrailleSense notetakers (see VOXDECKSENSE.md).
+val senseBuild = (project.findProperty("voxdeck.sense") as String?) == "true"
+
 room {
     schemaDirectory("$projectDir/schemas")
 }
@@ -65,7 +68,10 @@ android {
     }
 
     defaultConfig {
-        applicationId = "app.voxdeck"
+        // HIMS's screen reader leaves the keyboard alone in an app whose name starts com.extra.han.
+        // Kept as short as app.voxdeck.fork, since it becomes part of paths inside Wine.
+        applicationId = if (senseBuild) "com.extra.han.vd" else "app.voxdeck"
+        buildConfigField("boolean", "SENSE", senseBuild.toString())
         // Fork builds pass e.g. -PidSuffix=.fork, so they install beside the official VoxDeck
         // instead of clashing with its signature, under their own name (e.g. "VoxDeck Fork") so a
         // screen reader can tell the two apart. Without it, nothing changes.
@@ -75,6 +81,11 @@ android {
             applicationIdSuffix = it
             versionNameSuffix = "-$suffixName"
             manifestPlaceholders["appLabel"] = "VoxDeck " + suffixName.replaceFirstChar(Char::uppercase)
+        }
+
+        if (senseBuild) {
+            versionNameSuffix = "-sense"
+            manifestPlaceholders["appLabel"] = "VoxDeck Sense"
         }
 
         minSdk = 26

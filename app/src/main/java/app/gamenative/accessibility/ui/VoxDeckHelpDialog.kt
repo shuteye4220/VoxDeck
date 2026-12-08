@@ -27,6 +27,8 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import app.gamenative.BuildConfig
+import app.gamenative.accessibility.sense.SenseHelp
 import app.gamenative.accessibility.speech.VoxDeckSpeechRouter
 
 data class VoxDeckHelpEntry(
@@ -46,7 +48,22 @@ data class VoxDeckHelpSection(
  */
 object VoxDeckHelpContent {
 
-    val sections: List<VoxDeckHelpSection> = listOf(
+    val sections: List<VoxDeckHelpSection> get() = if (BuildConfig.SENSE) senseSections else touchSections
+
+    private val senseSections: List<VoxDeckHelpSection> = listOf(
+        VoxDeckHelpSection(
+            title = "In VoxDeck Sense's Menus",
+            summary = "VoxDeck Sense speaks for itself, and these keys work everywhere in it.",
+            entries = SenseHelp.MENU_KEYS.map { (input, action) -> VoxDeckHelpEntry(input, action) },
+        ),
+        VoxDeckHelpSection(
+            title = "In a Game",
+            summary = "Letters, numbers and Space go to the game as themselves.",
+            entries = SenseHelp.GAME_KEYS.map { (input, action) -> VoxDeckHelpEntry(input, action) },
+        ),
+    )
+
+    internal val touchSections: List<VoxDeckHelpSection> = listOf(
         VoxDeckHelpSection(
             title = "In-Game Touch Gestures (Audio Game Gesture Pad)",
             summary = "Default mode on the Direct Touch Play Pad below the top bar. Works with SandFly and BackTalk Direct Touch Regions.",
@@ -239,7 +256,7 @@ fun VoxDeckHelpDialog(
     onDismiss: () -> Unit,
 ) {
     DisposableEffect(Unit) {
-        VoxDeckSpeechRouter.announce("VoxDeck Controls and Gestures Help")
+        if (!BuildConfig.SENSE) VoxDeckSpeechRouter.announce("VoxDeck Controls and Gestures Help")
         onDispose {}
     }
 
@@ -336,7 +353,7 @@ fun VoxDeckHelpDialog(
                         onClick = onDismiss,
                         modifier = Modifier
                             .fillMaxWidth()
-                            .semantics { contentDescription = "Close controls and gestures help" },
+                            .semantics { contentDescription = "Close help" },
                     ) {
                         Text(
                             text = "Close Help",

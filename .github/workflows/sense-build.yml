@@ -1,0 +1,103 @@
+name: VoxDeck Sense build
+
+# Builds the VoxDeckSense branch: VoxDeck with its own voice, for HIMS BrailleSense notetakers.
+# It installs beside VoxDeck and VoxDeck Fork, as com.extra.han.vd, and is published to the
+# sense-latest pre-release for a stable download link. See VOXDECKSENSE.md.
+on:
+  push:
+    branches: [ "VoxDeckSense" ]
+    paths-ignore:
+      - '**.md'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: sense-build
+  cancel-in-progress: true
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Check out leveldb + snappy submodules
+        run: git submodule update --init --recursive iq80-leveldb/upstream snappy-java/upstream
+
+      - uses: actions/setup-java@v4
+        with:
+          java-version: '17'
+          distribution: 'temurin'
+
+      - uses: gradle/actions/setup-gradle@v4
+
+      - name: Placeholder credentials
+        run: printf 'POSTHOG_API_KEY=dummy\nPOSTHOG_HOST=https://us.i.posthog.com\n' > local.properties
+
+      - name: Test VoxDeck Sense
+        run: ./gradlew -Pkotlin.daemon.jvmargs=-Xmx4g :app:testModernDebugUnitTest --tests 'app.gamenative.accessibility.sense.*' --tests 'app.gamenative.accessibility.speech.*' --tests 'app.gamenative.accessibility.ui.VoxDeckHelpTest'
+
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    permissions:
+      contents: write # to publish the APK as a release
+    steps:
+      - name: Free disk space
+        run: |
+          sudo rm -rf /usr/share/dotnet /opt/ghc /usr/local/.ghcup /opt/hostedtoolcache/CodeQL /usr/local/share/boost /usr/share/swift
+          df -h /
+
+      - name: Add swap
+        run: |
+          sudo fallocate -l 8G /mnt/swapfile.ci
+          sudo chmod 600 /mnt/swapfile.ci
+          sudo mkswap /mnt/swapfile.ci
+          sudo swapon /mnt/swapfile.ci
+
+      - uses: actions/checkout@v4
+
+      - name: Check out leveldb + snappy submodules
+        run: git submodule update --init --recursive iq80-leveldb/upstream snappy-java/upstream
+
+      - uses: actions/setup-java@v4
+        with:
+          java-version: '17'
+          distribution: 'temurin'
+
+      - uses: gradle/actions/setup-gradle@v4
+
+      - name: Placeholder credentials
+        run: printf 'POSTHOG_API_KEY=dummy\nPOSTHOG_HOST=https://us.i.posthog.com\n' > local.properties
+
+      # voxdeck.sense=true in this branch's gradle.properties makes this VoxDeck Sense.
+      - name: Build modern ARM64 APK
+        run: ./gradlew -Pkotlin.daemon.jvmargs=-Xmx4g :app:assembleModernRelease
+
+      # The same public sideload key as the fork build, so each build installs over the last.
+      - name: Sign the APK
+        run: |
+          apk=$(ls app/build/outputs/apk/modern/release/*.apk | head -n 1)
+          tools=$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -n 1)
+          "$tools/apksigner" sign \
+            --ks signing/voxdeck-fork.p12 --ks-type PKCS12 --ks-key-alias voxdeck-fork \
+            --ks-pass pass:voxdeck-fork --key-pass pass:voxdeck-fork \
+            --out voxdeck-sense.apk "$apk"
+          "$tools/apksigner" verify --print-certs voxdeck-sense.apk | head -n 3
+          # The name is what makes HIMS's screen reader stand aside.
+          "$tools/aapt2" dump packagename voxdeck-sense.apk | grep -x 'com.extra.han.vd'
+          ls -la voxdeck-sense.apk
+
+      - name: Publish to the sense-latest pre-release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release delete sense-latest --yes --cleanup-tag || true
+          gh release create sense-latest voxdeck-sense.apk \
+            --prerelease \
+            --target "$GITHUB_SHA" \
+            --title "VoxDeck Sense (latest build)" \
+            --notes "For HIMS BrailleSense. Built from ${GITHUB_REF_NAME} at ${GITHUB_SHA::7}. Installs beside VoxDeck."

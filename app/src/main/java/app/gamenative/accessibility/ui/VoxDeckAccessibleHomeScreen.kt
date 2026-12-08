@@ -50,6 +50,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import app.gamenative.BuildConfig
 import app.gamenative.accessibility.speech.VoxDeckSpeechBridgeServer
 import app.gamenative.accessibility.speech.VoxDeckSpeechRouter
 import app.gamenative.data.GameSource
@@ -154,7 +155,7 @@ fun VoxDeckAccessibleHomeScreen(
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Text(
-                        text = "VoxDeck",
+                        text = if (BuildConfig.SENSE) "VoxDeck Sense" else "VoxDeck",
                         style = MaterialTheme.typography.headlineSmall,
                         modifier = Modifier.semantics { heading() },
                     )
@@ -165,7 +166,7 @@ fun VoxDeckAccessibleHomeScreen(
                         TextButton(
                             onClick = { showHelpDialog = true },
                             modifier = Modifier.semantics {
-                                contentDescription = "Help: controls and gestures"
+                                contentDescription = if (BuildConfig.SENSE) "Help" else "Help: controls and gestures"
                             },
                         ) {
                             Text(
@@ -173,16 +174,18 @@ fun VoxDeckAccessibleHomeScreen(
                                 modifier = Modifier.clearAndSetSemantics {},
                             )
                         }
-                        TextButton(
-                            onClick = onSwitchToClassicView,
-                            modifier = Modifier.semantics {
-                                contentDescription = "Classic visual view"
-                            },
-                        ) {
-                            Text(
-                                text = "Classic View",
-                                modifier = Modifier.clearAndSetSemantics {},
-                            )
+                        if (!BuildConfig.SENSE) {
+                            TextButton(
+                                onClick = onSwitchToClassicView,
+                                modifier = Modifier.semantics {
+                                    contentDescription = "Classic visual view"
+                                },
+                            ) {
+                                Text(
+                                    text = "Classic View",
+                                    modifier = Modifier.clearAndSetSemantics {},
+                                )
+                            }
                         }
                     }
                 }
@@ -886,7 +889,7 @@ private fun AccessibleStoresAndSettingsTab(
                 modifier = Modifier.semantics { heading() },
             )
         }
-        item {
+        if (!BuildConfig.SENSE) item {
             var preferredBackend by remember { mutableStateOf(VoxDeckSpeechRouter.preferredBackend) }
             val context = LocalContext.current
             OutlinedButton(
@@ -923,7 +926,7 @@ private fun AccessibleStoresAndSettingsTab(
         }
         item {
             OutlinedButton(onClick = onOpenHelp, modifier = Modifier.fillMaxWidth()) {
-                Text("Controls & Gestures Help")
+                Text(if (BuildConfig.SENSE) "Keys Help" else "Controls & Gestures Help")
             }
         }
         item {
@@ -950,7 +953,7 @@ private fun AccessibleStoresAndSettingsTab(
                 Text("App Settings")
             }
         }
-        item {
+        if (!BuildConfig.SENSE) item {
             OutlinedButton(onClick = onSwitchToClassicView, modifier = Modifier.fillMaxWidth()) {
                 Text("Switch to Classic Visual View")
             }
