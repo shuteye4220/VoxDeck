@@ -511,7 +511,7 @@ IDispatch *new_voice_info();
 /** The stand-in for SAPI's default audio output (a stream with a Format). Defined further down. */
 IUnknown *new_default_output();
 /** If `output` is one of VoxDeck's memory streams, append stand-in audio for `text` to it. */
-void render_into_output(IUnknown *output, const wchar_t *text, long sapiRate);
+void render_into_output(IUnknown *output, const wchar_t *text, long sapiRate, bool silent);
 /** True if `output` is a memory stream the game made (not the stand-in sound card). */
 bool is_memory_output(IUnknown *output);
 extern const GUID IID_VoxDeckStreamInternal;
@@ -611,12 +611,14 @@ public:
         if (pulStreamNumber) *pulStreamNumber = num;
         // A warm-up string rendered into memory is the game's own calibration: give it audio, but
         // don't read it aloud.
-        if (m_outputStream && looks_like_calibration(pwcs) && is_memory_output(m_outputStream)) {
-            trace("voxdeck-sapi: warm-up text rendered to memory, not spoken\n");
+        // Its stand-in audio is pure silence of the right length, since games may play it back.
+        const bool warmUp = m_outputStream && looks_like_calibration(pwcs) && is_memory_output(m_outputStream);
+        if (warmUp) {
+            trace("voxdeck-sapi: warm-up text rendered to memory as silence, not spoken\n");
         } else {
             bridge_speak(pwcs, dwFlags, m_rate, m_volume);
         }
-        render_into_output(m_outputStream, pwcs, m_rate);
+        render_into_output(m_outputStream, pwcs, m_rate, warmUp);
         return S_OK;
     }
 
@@ -1021,7 +1023,8 @@ PcmFormat pcm_from_type(long type) {
  * instead: one very quiet 100 Hz burst per word, sized to the word, with pauses between words, at about
  * the length real speech would run. The real speech comes from VoxDeck; this is felt more than heard.
  */
-void append_placeholder_speech(std::vector<unsigned char> &out, const wchar_t *text, long sapiRate, const PcmFormat &f) {
+void append_placeholder_speech(std::vector<unsigned char> &out, const wchar_t *text, long sapiRate, const PcmFormat &f,
+                               bool silent) {
     constexpr size_t kMaxBytes = 16u * 1024u * 1024u;   // hard cap whatever the format
     constexpr double kMaxSeconds = 30.0;
     constexpr double kAmplitude = 200.0 / 32767.0;     // about -44 dBFS
@@ -1041,7 +1044,7 @@ void append_placeholder_speech(std::vector<unsigned char> &out, const wchar_t *t
         const size_t fade = static_cast<size_t>(f.sampleRate / 100); // 10 ms, no clicks
         for (size_t i = 0; i < frames; ++i) {
             double v = 0.0;
-            if (tone) {
+            if (tone && !silent) {
                 double env = 1.0;
                 if (i < fade) env = static_cast<double>(i) / static_cast<double>(fade);
                 else if (frames - i < fade) env = static_cast<double>(frames - i) / static_cast<double>(fade);
@@ -1263,11 +1266,11 @@ public:
     }
 
     /** Called by SpVoice::Speak when this stream is its output: append stand-in audio for the text. */
-    void render_placeholder(const wchar_t *text, long sapiRate) {
+    void render_placeholder(const wchar_t *text, long sapiRate, bool silent) {
         if (m_isDefaultOutput) return; // the "sound card": nothing to store
         long type = 22;
         if (m_format) m_format->get_Type(&type);
-        append_placeholder_speech(m_data, text, sapiRate, pcm_from_type(type));
+        append_placeholder_speech(m_data, text, sapiRate, pcm_from_type(type), silent);
         trace("voxdeck-sapi: stand-in audio now %u bytes\n", static_cast<unsigned>(m_data.size()));
     }
     void mark_default_output() { m_isDefaultOutput = true; }
@@ -1430,12 +1433,12 @@ bool is_memory_output(IUnknown *output) {
     return memory;
 }
 
-void render_into_output(IUnknown *output, const wchar_t *text, long sapiRate) {
+void render_into_output(IUnknown *output, const wchar_t *text, long sapiRate, bool silent) {
     if (!output) return;
     void *raw = nullptr;
     if (FAILED(output->QueryInterface(IID_VoxDeckStreamInternal, &raw)) || !raw) return;
     VoxDeckSpMemoryStream *stream = static_cast<VoxDeckSpMemoryStream *>(static_cast<ISpeechMemoryStreamBinary *>(raw));
-    stream->render_placeholder(text, sapiRate);
+    stream->render_placeholder(text, sapiRate, silent);
     stream->Release();
 }
 
