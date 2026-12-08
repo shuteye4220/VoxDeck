@@ -1769,7 +1769,10 @@ fun XServerScreen(
         Timber.i("onActivityDestroyed")
         exit(ui.xServerView!!.getxServer().winHandler, ui.frameRating, currentAppInfo, container, appId, onExit, navigateBack, "activity_destroyed")
     }
-    val onKeyEvent: (AndroidEvent.KeyEvent) -> Boolean = {
+    val onKeyEvent: (AndroidEvent.KeyEvent) -> Boolean = onKey@{
+        // BrailleSense mode delivers the BrailleSense keyboard's keys itself; drop the duplicate
+        // Android key events (and the system Back that its Escape chords also send) while playing.
+        if (app.gamenative.accessibility.input.BrailleSenseBridge.shouldSwallow(it.event)) return@onKey true
         val isKeyboard = Keyboard.isKeyboardDevice(it.event.device)
         val isPhysicalKeyboard = isKeyboard && it.event.device?.isVirtual != true
         val isGamepad = ExternalController.isGameController(it.event.device)
@@ -2026,6 +2029,39 @@ fun XServerScreen(
             onDispose {
                 currentXServerViewAsView.removeOnAttachStateChangeListener(attachStateListener)
                 lifecycleOwner.lifecycle.removeObserver(observer)
+            }
+        }
+    }
+
+    // BrailleSense mode: play with a HIMS BrailleSense's own keyboard (see BrailleSenseBridge).
+    // Runs only on a BrailleSense, while this screen is resumed.
+    DisposableEffect(lifecycleOwner, ui.xServerView) {
+        if (ui.xServerView == null) {
+            onDispose { }
+        } else {
+            val bridge = app.gamenative.accessibility.input.BrailleSenseBridge
+            val appContext = context.applicationContext
+            val session = app.gamenative.accessibility.input.BrailleSenseBridge.Session(
+                xServer = { ui.xServerView?.getxServer() },
+                keyboard = { ui.keyboard },
+                gameHasInput = {
+                    !(ui.showElementEditor || ui.keepPausedForEditor || ui.showQuickMenu || ui.isEditMode || ui.showVoxDeckMenu) &&
+                        !(manualResumeMode && PluviaApp.isOverlayPaused)
+                },
+                openMenu = { ui.showVoxDeckMenu = true },
+            )
+            val observer = LifecycleEventObserver { _, event ->
+                when (event) {
+                    Lifecycle.Event.ON_RESUME -> bridge.start(appContext, session)
+                    Lifecycle.Event.ON_PAUSE -> bridge.stop()
+                    else -> Unit
+                }
+            }
+            // addObserver replays the current state, so a resumed screen starts the bridge now.
+            lifecycleOwner.lifecycle.addObserver(observer)
+            onDispose {
+                lifecycleOwner.lifecycle.removeObserver(observer)
+                bridge.stop()
             }
         }
     }

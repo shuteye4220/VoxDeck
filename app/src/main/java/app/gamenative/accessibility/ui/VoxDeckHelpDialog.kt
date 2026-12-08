@@ -124,6 +124,40 @@ object VoxDeckHelpContent {
             ),
         ),
         VoxDeckHelpSection(
+            title = "HIMS BrailleSense Keyboard (BrailleSense Mode)",
+            summary = "On a BrailleSense, its own Perkins keyboard plays the game: every chord reaches the game as the key HIMS gives it, including the arrows, Enter, Tab and Escape. Turn it on or off with BrailleSense Keyboard in the VoxDeck Game Menu.",
+            entries = listOf(
+                VoxDeckHelpEntry(
+                    input = "Space with dots 1, 4, 3, 6 (or the keys either side of the space bar)",
+                    action = "Up, Down, Left and Right Arrow.",
+                ),
+                VoxDeckHelpEntry(
+                    input = "Dot 8 / Dot 7",
+                    action = "Enter / Backspace.",
+                ),
+                VoxDeckHelpEntry(
+                    input = "Space with dots 1 and 5 (e), or F4",
+                    action = "Escape.",
+                ),
+                VoxDeckHelpEntry(
+                    input = "Space with dots 4 and 5, or F3 / Space with dots 1 and 2",
+                    action = "Tab / Shift plus Tab.",
+                ),
+                VoxDeckHelpEntry(
+                    input = "Space with dot 7, then a key",
+                    action = "Holds that key down until your next press, for games where you hold a key to keep moving. The BrailleSense sends each chord only when you let go, so keys can't be held the usual way.",
+                ),
+                VoxDeckHelpEntry(
+                    input = "Space with dot 8",
+                    action = "Lets go of a held key.",
+                ),
+                VoxDeckHelpEntry(
+                    input = "F2",
+                    action = "Opens the VoxDeck Game Menu.",
+                ),
+            ),
+        ),
+        VoxDeckHelpSection(
             title = "In-Game Top Bar (Always Explore by Touch)",
             summary = "The top bar stays in normal Explore by Touch so you can always reach VoxDeck controls.",
             entries = listOf(
