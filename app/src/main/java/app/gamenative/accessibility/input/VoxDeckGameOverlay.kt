@@ -516,6 +516,8 @@ private fun VoxDeckQuickTextDialog(
     val keyboardController = LocalSoftwareKeyboardController.current
 
     LaunchedEffect(Unit) {
+        // VoxDeck Sense types into the box itself, without the Android keyboard.
+        if (BuildConfig.SENSE) return@LaunchedEffect
         delay(150)
         runCatching { focusRequester.requestFocus() }
         keyboardController?.show()

@@ -44,6 +44,13 @@ object SenseReader {
     private const val PROGRESS_MS = 4000L
     private const val EDIT_MS = 1500L
 
+    // Replaced in tests.
+    internal var speaker: (String, Boolean) -> Unit = { text, interrupt ->
+        VoxDeckSpeechRouter.speak(text, interrupt = interrupt, recordHistory = false)
+    }
+    internal var voiceReady: () -> Boolean = { VoxDeckSpeechRouter.isVoiceReady }
+    internal var findFront: () -> View? = ::frontWindow
+
     private val main = Handler(Looper.getMainLooper())
     private var activity: Activity? = null
     private var unfocused = 0
@@ -58,6 +65,7 @@ object SenseReader {
     private var lostAt = 0L // when the item being read went away; 0 if it's there
     private var lostKeys: Set<Any> = emptySet()
     private var announcePending = false
+    private var isReturning = false // to a window read before
 
     // Looking again only when something has been drawn.
     private val watched = WeakHashMap<View, Boolean>()
@@ -108,7 +116,7 @@ object SenseReader {
         )
     }
 
-    private fun resumed(next: Activity) {
+    internal fun resumed(next: Activity) {
         activity = next
         unfocused = 0
         dirty = true
@@ -116,7 +124,7 @@ object SenseReader {
         main.post(tick)
     }
 
-    private fun paused(old: Activity) {
+    internal fun paused(old: Activity) {
         if (activity !== old) return
         // The keys first: whatever comes next needs them.
         SenseKeyHub.release()
@@ -132,19 +140,24 @@ object SenseReader {
     private val tick: Runnable = object : Runnable {
         override fun run() {
             if (activity == null) return
-            try {
-                look()
-            } catch (e: Exception) {
-                Timber.e(e, "[Sense] Reading the screen failed")
-            }
+            safely { look() }
             main.postDelayed(this, TICK_MS)
+        }
+    }
+
+    /** A screen caught halfway through changing must never bring VoxDeck down. */
+    private inline fun safely(block: () -> Unit) {
+        try {
+            block()
+        } catch (e: Exception) {
+            Timber.e(e, "[Sense] Reading the screen failed")
         }
     }
 
     // ---- Looking at the screen ----
 
     private fun look() {
-        val front = frontWindow()
+        val front = findFront()
         if (front == null) {
             // Something of the BrailleSense's is over VoxDeck, and needs the keys.
             if (++unfocused >= UNFOCUSED_TICKS) SenseKeyHub.release()
@@ -216,13 +229,18 @@ object SenseReader {
             forgetEdits()
             val place = placeIn[window]?.let { key -> items.indexOfFirst { it.key == key } } ?: -1
             index = place.coerceAtLeast(0)
+            isReturning = place >= 0
             announcePending = true
         }
         if (announcePending) {
             // Screens can open empty and fill in a moment later.
             if (items.isNotEmpty()) {
                 announcePending = false
-                announceScreen(full = index == 0)
+                // A dialog asking for text opens ready to type.
+                val box = items.indexOfFirst { it.edit != null && it.enabled }
+                if (!isReturning && isDialog() && box >= 0) index = box
+                announceScreen(full = !isReturning)
+                isReturning = false
             }
             return
         }
@@ -312,9 +330,11 @@ object SenseReader {
         }
     }
 
+    private fun isDialog(): Boolean = top !== activity?.window?.decorView
+
     /** Says what screen this is and the first thing to know about it. */
     private fun announceScreen(full: Boolean) {
-        if (!VoxDeckSpeechRouter.isVoiceReady) return // said once it is
+        if (!voiceReady()) return // said once it is
         val item = items.getOrNull(index)
         val parts = ArrayList<String>()
         if (!welcomed) {
@@ -325,7 +345,7 @@ object SenseReader {
             if (title.isNotBlank() && title != item?.label) parts += title
             item?.let { parts += it.spoken() }
             // In a dialog, go on and read the question it's asking.
-            if (top !== activity?.window?.decorView) {
+            if (isDialog()) {
                 items.drop(index + 1).takeWhile { !it.isControl }.take(4).forEach { parts += it.spoken() }
             }
         } else {
@@ -337,7 +357,7 @@ object SenseReader {
 
     // ---- Keys ----
 
-    private fun onKey(key: SenseKey) {
+    internal fun onKey(key: SenseKey) {
         val web = playingWeb
         if (SenseKeyHub.forGame && web == null) {
             BrailleSenseBridge.onKey(key.keyCode, key.meta, key.chord)
@@ -355,7 +375,7 @@ object SenseReader {
             return
         }
         stopScrolling()
-        val window = frontWindow() ?: return
+        val window = findFront() ?: return
         lostAt = 0
         refresh(window)
         lostAt = 0 // if the item has just gone, carry on from where it was
@@ -448,7 +468,9 @@ object SenseReader {
         val had = items.filter { item -> item.scrollers.any { it.key == list.key } }.map { it.key }.toSet()
         val deadline = SystemClock.uptimeMillis() + SCROLL_WAIT_MS
         val poll = object : Runnable {
-            override fun run() {
+            override fun run() = safely { look() }
+
+            private fun look() {
                 if (scrolling !== this || top !== window) return
                 val screen = SenseScreen.read(window, ::readWeb)
                 val inList = screen.items.indices.filter { i -> screen.items[i].scrollers.any { it.key == list.key } }
@@ -500,8 +522,10 @@ object SenseReader {
                 {
                     val window = top
                     if (window != null && menu == null) {
-                        items = SenseScreen.read(window, ::readWeb).items
-                        if (items.isNotEmpty()) goTo(if (first) 0 else items.lastIndex)
+                        safely {
+                            items = SenseScreen.read(window, ::readWeb).items
+                            if (items.isNotEmpty()) goTo(if (first) 0 else items.lastIndex)
+                        }
                     }
                 },
                 SETTLE_MS,
@@ -591,7 +615,7 @@ object SenseReader {
     }
 
     private fun goBack() {
-        val window = frontWindow() ?: return
+        val window = findFront() ?: return
         VoxDeckSpeechRouter.stop()
         actedAt = SystemClock.uptimeMillis()
         dirty = true
@@ -745,6 +769,6 @@ object SenseReader {
 
     private fun say(text: String, interrupt: Boolean = true) {
         if (text.isBlank()) return
-        VoxDeckSpeechRouter.speak(text, interrupt = interrupt, recordHistory = false)
+        speaker(text, interrupt)
     }
 }
