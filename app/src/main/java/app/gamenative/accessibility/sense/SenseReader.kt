@@ -133,8 +133,18 @@ object SenseReader {
         menu = null
         stopReadingOn()
         stopScrolling()
+        forgetScreen()
+    }
+
+    /** Lets go of the screen, so one that has closed isn't kept in memory. */
+    private fun forgetScreen() {
         forgetEdits()
         top = null
+        items = emptyList()
+        screenWebs = emptyList()
+        webs.clear()
+        playingWeb = null
+        liveText.clear()
     }
 
     private val tick: Runnable = object : Runnable {
@@ -173,7 +183,7 @@ object SenseReader {
                 stopReadingOn()
                 stopScrolling()
                 menu = null
-                top = null
+                forgetScreen()
             }
             return
         }
