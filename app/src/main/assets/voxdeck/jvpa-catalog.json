@@ -1,0 +1,142 @@
+{
+ "source": "https://jeuxvideopouraveugles.fr/partage/JVPAGames/",
+ "count": 8,
+ "games": [
+  {
+   "id": "sor1",
+   "name": "Streets of Rage",
+   "installType": "zip",
+   "downloads": [
+    "https://jeuxvideopouraveugles.fr/partage/JVPAGames/jeux/street%20of%20rage.zip",
+    "https://jeuxvideopouraveugles.fr/partage/JVPAGames/emulateurs/RetroArch.zip"
+   ],
+   "launcherExe": "street of rage/Street_of_rage.exe",
+   "silentArgs": "",
+   "winVer": "win10",
+   "wineArch": "win64",
+   "winetricks": [],
+   "usesSapi": false,
+   "usesTolkOrNvda": true,
+   "notes": "Streets of Rage made accessible to blind players, with a screen reader. JVPA packages ship without game ROMs: you supply your own game files and import them from the launcher. Latest from JVPA: The game now also speaks Spanish, German, Italian, Portuguese, Chinese, Japanese, Korean, Vietnamese and Thai: menus, announcements, stages, sound tutorial and the intro story, read by NVDA in these languages. It uses your screen reader's language, or the one chosen in the \"Game language\" box of JVPAGames. JVPAGames: new \"Game language\" box, just before the game list (Shift+Tab from the list)...."
+  },
+  {
+   "id": "sor2",
+   "name": "Streets of Rage 2",
+   "installType": "zip",
+   "downloads": [
+    "https://jeuxvideopouraveugles.fr/partage/JVPAGames/jeux/street%20of%20rage2.zip",
+    "https://jeuxvideopouraveugles.fr/partage/JVPAGames/emulateurs/RetroArch.zip"
+   ],
+   "launcherExe": "street of rage2/Street_of_rage2.exe",
+   "silentArgs": "",
+   "winVer": "win10",
+   "wineArch": "win64",
+   "winetricks": [],
+   "usesSapi": false,
+   "usesTolkOrNvda": true,
+   "notes": "Streets of Rage 2 made accessible to blind players, with a screen reader. JVPA packages ship without game ROMs: you supply your own game files and import them from the launcher. Latest from JVPA: The game now also speaks Spanish, German, Italian, Portuguese, Chinese, Japanese, Korean, Vietnamese and Thai: menus, announcements, stages, sound tutorial and the intro story, read by NVDA in these languages. It uses your screen reader's language, or the one chosen in the \"Game language\" box of JVPAGames. JVPAGames: new \"Game language\" box, just before the game list (Shift+Tab from the list)...."
+  },
+  {
+   "id": "brucelee",
+   "name": "Dragon: The Bruce Lee Story",
+   "installType": "zip",
+   "downloads": [
+    "https://jeuxvideopouraveugles.fr/partage/JVPAGames/jeux/bruce%20lee.zip",
+    "https://jeuxvideopouraveugles.fr/partage/JVPAGames/emulateurs/RetroArch.zip"
+   ],
+   "launcherExe": "bruce lee/Bruce_Lee.exe",
+   "silentArgs": "",
+   "winVer": "win10",
+   "wineArch": "win64",
+   "winetricks": [],
+   "usesSapi": false,
+   "usesTolkOrNvda": true,
+   "notes": "Dragon: The Bruce Lee Story on Super Nintendo, made accessible to blind players, with a screen reader. JVPA packages ship without game ROMs: you supply your own game files and import them from the launcher. Latest from JVPA: The game now also speaks Spanish, German, Italian, Portuguese, Chinese, Japanese, Korean, Vietnamese and Thai: menus, announcements, cutscenes and game texts. It uses your screen reader's language, or the one chosen in the \"Game language\" box of JVPAGames. JVPAGames: new \"Game language\" box, just before the game list (Shift+Tab from the list). It shows the games available in one language, for..."
+  },
+  {
+   "id": "fireemblem",
+   "name": "Fire Emblem: The Sacred Stones",
+   "installType": "zip",
+   "downloads": [
+    "https://jeuxvideopouraveugles.fr/partage/JVPAGames/jeux/Fire%20Emblem%20The%20Sacred%20Stones.zip",
+    "https://jeuxvideopouraveugles.fr/partage/JVPAGames/emulateurs/RetroArch.zip"
+   ],
+   "launcherExe": "Fire Emblem The Sacred Stones/Fire_Emblem.exe",
+   "silentArgs": "",
+   "winVer": "win10",
+   "wineArch": "win64",
+   "winetricks": [],
+   "usesSapi": false,
+   "usesTolkOrNvda": true,
+   "notes": "Fire Emblem: The Sacred Stones on Game Boy Advance, a turn-based strategy game made accessible to blind players, with a screen reader. JVPA packages ship without game ROMs: you supply your own game files and import them from the launcher. Latest from JVPA: The whole game text is now translated into Portuguese, Chinese, Japanese, Korean, Vietnamese and Thai: story dialogue, support conversations, menus, items and tutorials, not just the accessibility announcements. The game now also speaks Italian, with the official Italian game text. In Portuguese, Chinese, Japanese, Korean, Vietnamese and Thai, the accessibility announcements (tiles, units,..."
+  },
+  {
+   "id": "pokemon",
+   "name": "Pokémon Collection",
+   "installType": "zip",
+   "downloads": [
+    "https://jeuxvideopouraveugles.fr/partage/JVPAGames/jeux/pokemon%20collection.zip",
+    "https://jeuxvideopouraveugles.fr/partage/JVPAGames/emulateurs/RetroArch.zip"
+   ],
+   "launcherExe": "pokemon collection/Pokemon_Collection.exe",
+   "silentArgs": "",
+   "winVer": "win10",
+   "wineArch": "win64",
+   "winetricks": [],
+   "usesSapi": false,
+   "usesTolkOrNvda": true,
+   "notes": "The Pokémon games from the Game Boy to the Game Boy Advance, from Red and Blue to Emerald, plus the Pokémon Trading Card Game and Pokémon Platinum on DS (adaptation in progress), made accessible to blind players, with a screen reader. You import your own ROMs from the launcher. JVPA packages ship without game ROMs: you supply your own game files and import them from the launcher. Latest from JVPA: JVPAGames: new \"Game language\" box, just before the game list (Shift+Tab from the list). It shows the games available in one language, for example English to play in English even if your screen reader is in French. A game launched from JVPAGames then starts in that language. Pokémon Trading Card Game, checked again from the start to the post-game: missing card names are now spoken (\"Charmander..."
+  },
+  {
+   "id": "sf2turbo",
+   "name": "Street Fighter II Turbo",
+   "installType": "zip",
+   "downloads": [
+    "https://jeuxvideopouraveugles.fr/partage/JVPAGames/jeux/Street%20Fighter%20II%20Turbo.zip",
+    "https://jeuxvideopouraveugles.fr/partage/JVPAGames/emulateurs/RetroArch.zip"
+   ],
+   "launcherExe": "Street Fighter II Turbo/Street_Fighter_II_Turbo.exe",
+   "silentArgs": "",
+   "winVer": "win10",
+   "wineArch": "win64",
+   "winetricks": [],
+   "usesSapi": false,
+   "usesTolkOrNvda": true,
+   "notes": "Street Fighter II Turbo on Super Nintendo, a fighting game made accessible to blind players, with a screen reader: the fight sounds are placed so you can follow your opponent. You import the ROM yourself from the launcher. JVPA packages ship without game ROMs: you supply your own game files and import them from the launcher. Latest from JVPA: The game now also speaks Spanish, German, Italian, Portuguese, Chinese, Japanese, Korean, Vietnamese and Thai: menus, announcements, cutscenes and game texts. It uses your screen reader's language, or the one chosen in the \"Game language\" box of JVPAGames. JVPAGames: new \"Game language\" box, just before the game list (Shift+Tab from the list). It shows the games available in one language, for..."
+  },
+  {
+   "id": "ffcollection",
+   "name": "Final Fantasy Collection",
+   "installType": "zip",
+   "downloads": [
+    "https://jeuxvideopouraveugles.fr/partage/JVPAGames/jeux/Final%20Fantasy%20Collection.zip",
+    "https://jeuxvideopouraveugles.fr/partage/JVPAGames/emulateurs/RetroArch.zip"
+   ],
+   "launcherExe": "Final Fantasy Collection/Final_Fantasy_Collection.exe",
+   "silentArgs": "",
+   "winVer": "win10",
+   "wineArch": "win64",
+   "winetricks": [],
+   "usesSapi": false,
+   "usesTolkOrNvda": true,
+   "notes": "Final Fantasy I, II, III and IV on PSP and Final Fantasy VII on PlayStation (French version, three discs), made accessible to blind players, with a screen reader: dialogue, menus, battles, a radar for places, characters and exits, the world map, audio description of the scenes and, for Final Fantasy VII, hints for puzzles. The Final Fantasy VII mini-games are not accessible yet. Final Fantasy IV to VI start but are not accessible yet. You import your own games from the launcher. JVPA packages ship without game ROMs: you supply your own game files and import them from the launcher. Latest from JVPA: Final Fantasy VIII, after a player's feedback: in the Balamb Garden hall, the map (directory board) says each destination as you move the cursor; in the dormitory, Squall's room door and his bed are named, and P leads you in front of the bed to change clothes. Also: on disc 3, Balamb Garden docked at Fisherman's Horizon is shown with the way to follow; the P path follows the world map changes..."
+  },
+  {
+   "id": "dragonball",
+   "name": "Dragon Ball Collection",
+   "installType": "zip",
+   "downloads": [
+    "https://jeuxvideopouraveugles.fr/partage/JVPAGames/jeux/Dragon%20Ball%20Collection.zip",
+    "https://jeuxvideopouraveugles.fr/partage/JVPAGames/emulateurs/RetroArch.zip"
+   ],
+   "launcherExe": "Dragon Ball Collection/Dragon_Ball_Collection.exe",
+   "silentArgs": "",
+   "winVer": "win10",
+   "wineArch": "win64",
+   "winetricks": [],
+   "usesSapi": false,
+   "usesTolkOrNvda": true,
+   "notes": "Dragon Ball Z: Super Butōden on Super Nintendo (Japanese version), a fighting game made accessible to blind players, with a screen reader: menus, story mode, dialogue, narration and the ending, read from Shônenki's French retranslation, fight sounds placed to follow the opponent, and remixed music. You import the ROM yourself from the launcher. JVPA packages ship without game ROMs: you supply your own game files and import them from the launcher. Latest from JVPA: New game: Dragon Ball Z: Hyper Dimension, Japanese version, the only one with the story mode (ROM to download from the launcher). Menus, character select, handicap, options and tournament entry are read by the screen reader; the intro tells how to skip it. The whole story mode is read in 11 languages, translated from the Japanese, saying who speaks. Start and end of fights, K.O., winner and..."
+  }
+ ]
+}

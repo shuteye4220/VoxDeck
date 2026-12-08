@@ -80,6 +80,7 @@ import timber.log.Timber
 private enum class VoxDeckTab(val title: String) {
     LIBRARY("My Library"),
     AUDIOGAME_MANAGER("Audiogame Manager"),
+    JVPA_GAMES("JVPA Games"),
     ACCESSIBILITY_MODS("Accessibility Mods"),
     LINUX_GAMES("Linux Games"),
     STORES_SETTINGS("Stores & Settings"),
@@ -295,6 +296,16 @@ fun VoxDeckAccessibleHomeScreen(
                 )
 
                 VoxDeckTab.AUDIOGAME_MANAGER -> app.gamenative.accessibility.agm.AudiogameManagerTab(
+                    onGameInstalled = { installedPath ->
+                        libraryViewModel.addCustomGameFolder(installedPath)
+                    },
+                    onGameUninstalled = {
+                        libraryViewModel.onRefresh()
+                    },
+                    onAddManualFolder = { folderPicker.launchPicker() },
+                )
+
+                VoxDeckTab.JVPA_GAMES -> app.gamenative.accessibility.jvpa.JvpaSubmenuScreen(
                     onGameInstalled = { installedPath ->
                         libraryViewModel.addCustomGameFolder(installedPath)
                     },

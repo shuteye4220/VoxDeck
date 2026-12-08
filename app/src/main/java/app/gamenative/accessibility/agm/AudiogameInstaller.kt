@@ -33,10 +33,10 @@ object AudiogameInstaller {
 
     private const val SPEECH_ASSET_ROOT = "voxdeck/speech-bridge"
 
-    fun gamesRootDir(context: Context): File {
+    fun gamesRootDir(context: Context, collectionDirName: String = "Audiogames"): File {
         // Store games on internal ext4/f2fs storage instead of FUSE /storage/emulated/0
         // to avoid Android 14+ FUSE ENOTCONN (error=107) failures when launching Wine.
-        return File(context.filesDir, "VoxDeck/Audiogames").apply { mkdirs() }
+        return File(context.filesDir, "VoxDeck/$collectionDirName").apply { mkdirs() }
     }
 
     fun isAudiogameFolder(context: Context, folderPath: String): Boolean {
@@ -118,11 +118,19 @@ object AudiogameInstaller {
         }
     }
 
-    fun gameInstallDir(context: Context, recipe: AudiogameRecipe): File =
-        File(gamesRootDir(context), recipe.id)
+    fun gameInstallDir(
+        context: Context,
+        recipe: AudiogameRecipe,
+        collectionDirName: String = "Audiogames",
+    ): File =
+        File(gamesRootDir(context, collectionDirName), recipe.id)
 
-    fun isInstalled(context: Context, recipe: AudiogameRecipe): Boolean {
-        val dir = gameInstallDir(context, recipe)
+    fun isInstalled(
+        context: Context,
+        recipe: AudiogameRecipe,
+        collectionDirName: String = "Audiogames",
+    ): Boolean {
+        val dir = gameInstallDir(context, recipe, collectionDirName)
         if (!dir.isDirectory) return false
         return dir.walkTopDown().maxDepth(4).any { it.isFile && it.name.endsWith(".exe", ignoreCase = true) }
     }
@@ -163,14 +171,16 @@ object AudiogameInstaller {
     suspend fun install(
         context: Context,
         recipe: AudiogameRecipe,
+        collectionDirName: String = "Audiogames",
+        cacheDirName: String = "voxdeck-agm",
         onProgress: (status: String) -> Unit,
     ): Result<File> = withContext(Dispatchers.IO) {
         if (recipe.downloads.isEmpty()) {
             return@withContext Result.failure(IllegalStateException("This recipe requires manual game files."))
         }
 
-        val targetDir = gameInstallDir(context, recipe).apply { mkdirs() }
-        val cacheDir = File(context.cacheDir, "voxdeck-agm/${recipe.id}").apply { mkdirs() }
+        val targetDir = gameInstallDir(context, recipe, collectionDirName).apply { mkdirs() }
+        val cacheDir = File(context.cacheDir, "$cacheDirName/${recipe.id}").apply { mkdirs() }
 
         try {
             val downloadedFiles = mutableListOf<File>()

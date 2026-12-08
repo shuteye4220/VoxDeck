@@ -34,6 +34,7 @@ echo "Building 64-bit android-wine-access.exe..."
 x86_64-w64-mingw32-g++ -std=c++20 -O2 -Wall -Wextra -mwindows -static-libgcc -static-libstdc++ \
     -o "$OUT_DIR/android-wine-access.exe" \
     "$SCRIPT_DIR/android_wine_access.cpp" \
-    -lws2_32 -luser32 -lcomctl32 -loleacc -lshell32
+    "$SCRIPT_DIR/bootstrapper_controls.cpp" \
+    -lws2_32 -luser32 -lcomctl32 -loleacc -lshell32 -lole32 -loleaut32 -luuid
 
 ls -lh "$OUT_DIR"

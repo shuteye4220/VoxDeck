@@ -17,6 +17,8 @@
 #include <oleacc.h>
 #include <shellapi.h>
 
+#include "bootstrapper_controls.h"
+#include "bootstrapper_hook.h"
 #include "control_class.h"
 #include "edit_hook.h"
 #include "foreground_hooks.h"
@@ -55,6 +57,27 @@ HWND g_lastListBox = nullptr;
 int g_lastListBoxIdx = -1;
 HWND g_lastCombo = nullptr;
 std::string g_lastComboVal;
+
+// Battle.net setup ("Blizzard Bootstrapper") draws its wizard in one window
+// and only exposes it through UI Automation. A worker reads the focused
+// control; the in-process hook copies checkbox state, which Wine's UIA
+// client cannot query across processes.
+BootstrapperControlReader g_bootstrapperReader;
+WineAccessBootstrapperState g_bootstrapperState{};
+HWND g_lastBootstrapperWindow = nullptr;
+std::string g_lastBootstrapperIdentity;
+std::string g_lastBootstrapperName;
+std::string g_lastBootstrapperValue;
+std::string g_lastBootstrapperStates;
+
+// Programs whose UI threads never receive the native menu/input hooks.
+// The Battle.net launcher is a Chromium (CEF) app: the hooks have nothing to
+// read there, and loading them into it only adds risk. The setup wizard is
+// not listed because reading it needs the hooks.
+const wchar_t *const DEFAULT_HOOK_EXCLUSIONS[] = {
+    L"Battle.net.exe",
+    L"Battle.net Launcher.exe",
+};
 
 struct ControlDesc {
     std::string name;
@@ -373,6 +396,8 @@ ControlDesc describe_control(HWND window) {
 
 void present_focus_window(HWND window, const char *type) {
     if (!window || !IsWindowVisible(window)) return;
+    // Its title is spoken on foreground; its controls come from UIA below.
+    if (is_bootstrapper_window(window)) return;
     HWND fg = GetForegroundWindow();
     if (!fg || GetAncestor(window, GA_ROOT) != GetAncestor(fg, GA_ROOT)) return;
 
@@ -493,14 +518,91 @@ void handle_notification_event(const WineAccessNotificationEvent &ev) {
     send_speak("uia", text, important);
 }
 
+std::string bootstrapper_checkbox_state(UINT state) {
+    if (state == 1) return "checked";        // ToggleState_On
+    if (state == 2) return "half checked";   // ToggleState_Indeterminate
+    return "not checked";
+}
+
+void poll_bootstrapper(HWND fg, HWND focus) {
+    HWND bootstrapper = (fg && focus == fg && is_bootstrapper_window(fg)) ? fg : nullptr;
+    g_bootstrapperReader.observe(bootstrapper);
+    if (bootstrapper != g_lastBootstrapperWindow) {
+        g_bootstrapperState = {};
+        g_lastBootstrapperWindow = bootstrapper;
+        g_lastBootstrapperIdentity.clear();
+        g_lastBootstrapperName.clear();
+        g_lastBootstrapperValue.clear();
+        g_lastBootstrapperStates.clear();
+    }
+    if (!bootstrapper) return;
+
+    // Ask the hook in the wizard's UI thread to copy the focused checkbox
+    // state, once it has attached to this reader. One request at a time.
+    if (GetPropW(bootstrapper, BOOTSTRAPPER_STATE_READY) == reinterpret_cast<HANDLE>(g_bridgeWindow) &&
+        !GetPropW(bootstrapper, BOOTSTRAPPER_STATE_PENDING) &&
+        SetPropW(bootstrapper, BOOTSTRAPPER_STATE_PENDING, reinterpret_cast<HANDLE>(1))) {
+        if (!PostMessageW(bootstrapper, RegisterWindowMessageW(BOOTSTRAPPER_STATE_MESSAGE), 0, 0)) {
+            RemovePropW(bootstrapper, BOOTSTRAPPER_STATE_PENDING);
+        }
+    }
+
+    BootstrapperControl result;
+    if (!g_bootstrapperReader.take(result) || !result.available || result.window != bootstrapper ||
+        GetTickCount64() > result.deadline + 1000) {
+        return;
+    }
+    DWORD pid = 0;
+    const DWORD tid = GetWindowThreadProcessId(bootstrapper, &pid);
+    if (tid != result.thread || pid != result.process) return;
+
+    std::string states = result.states;
+    if (result.role == "check box" &&
+        g_bootstrapperState.owner == static_cast<ULONGLONG>(reinterpret_cast<UINT_PTR>(bootstrapper)) &&
+        GetTickCount64() - g_bootstrapperState.tick < 2000 &&
+        to_utf8(g_bootstrapperState.name) == result.name &&
+        states.find("checked") == std::string::npos) {
+        if (!states.empty()) states += ", ";
+        states += bootstrapper_checkbox_state(g_bootstrapperState.state);
+        if ((g_bootstrapperState.flags & WINE_ACCESS_BOOTSTRAPPER_DISABLED) &&
+            states.find("unavailable") == std::string::npos) {
+            states += ", unavailable";
+        }
+    }
+
+    ControlDesc c;
+    const char *type = "focus";
+    if (result.identity != g_lastBootstrapperIdentity || result.name != g_lastBootstrapperName) {
+        c.name = result.name;
+        c.role = result.role;
+        c.value = result.value;
+        c.states = states;
+    } else if (result.value != g_lastBootstrapperValue) {
+        type = "value";
+        c.value = result.value;
+    } else if (states != g_lastBootstrapperStates) {
+        type = "state";
+        c.states = states;
+    } else {
+        return;
+    }
+    g_lastBootstrapperIdentity = result.identity;
+    g_lastBootstrapperName = result.name;
+    g_lastBootstrapperValue = result.value;
+    g_lastBootstrapperStates = states;
+    send_control_event(type, c);
+}
+
 void poll_foreground_controls() {
     GUITHREADINFO info{};
     info.cbSize = sizeof(info);
     HWND fg = GetForegroundWindow();
     if (!fg || !GetGUIThreadInfo(GetWindowThreadProcessId(fg, nullptr), &info) ||
         (info.flags & GUI_INMENUMODE) || !info.hwndFocus) {
+        poll_bootstrapper(nullptr, nullptr);
         return;
     }
+    poll_bootstrapper(fg, info.hwndFocus);
     HWND focus = info.hwndFocus;
     wchar_t cls[64] = {};
     if (!GetClassNameW(focus, cls, 64)) return;
@@ -572,6 +674,18 @@ LRESULT CALLBACK bridge_wnd_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
             PostMessageW(hwnd, WINE_ACCESS_MENU_MESSAGE, 0, 0);
             return TRUE;
         }
+        if (data->dwData == WINE_ACCESS_BOOTSTRAPPER_TAG &&
+            data->cbData == sizeof(WineAccessBootstrapperState) && data->lpData) {
+            auto ev = *static_cast<const WineAccessBootstrapperState *>(data->lpData);
+            ev.name[ARRAYSIZE(ev.name) - 1] = L'\0';
+            HWND owner = reinterpret_cast<HWND>(static_cast<UINT_PTR>(ev.owner));
+            // Only the wizard the reader is watching; the hook sends from its UI thread.
+            if (owner && owner == g_lastBootstrapperWindow && ev.state <= 2) {
+                ev.tick = GetTickCount64();
+                g_bootstrapperState = ev;
+            }
+            return TRUE;
+        }
         if (data->dwData == WINE_ACCESS_TEXT_TAG &&
             data->cbData == sizeof(WineAccessTextEvent) &&
             data->lpData && g_textEvents.size() < 64) {
@@ -611,6 +725,34 @@ LRESULT CALLBACK bridge_wnd_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
     return DefWindowProcW(hwnd, msg, wp, lp);
 }
 
+// Built-in exclusions plus any --exclude-hook-program <name.exe> arguments.
+// The 32-bit hook host reads the same list from the environment it inherits.
+bool configure_hook_exclusions() {
+    for (const wchar_t *name : DEFAULT_HOOK_EXCLUSIONS) {
+        wine_access_hook_exclusions_add(&g_exclusions, name);
+    }
+    int argc = 0;
+    LPWSTR *argv = CommandLineToArgvW(GetCommandLineW(), &argc);
+    bool valid = true;
+    for (int index = 1; argv && index < argc; ++index) {
+        if (lstrcmpW(argv[index], L"--exclude-hook-program") != 0) continue;
+        if (++index >= argc || !wine_access_hook_exclusions_add(&g_exclusions, argv[index])) {
+            valid = false;
+            break;
+        }
+    }
+    if (argv) LocalFree(argv);
+    if (!valid) return false;
+
+    std::wstring joined;
+    for (int index = 0; index < g_exclusions.count; ++index) {
+        if (!joined.empty()) joined += L'\n';
+        joined += g_exclusions.names[index];
+    }
+    SetEnvironmentVariableW(L"WINE_ACCESS_EXCLUDE_HOOK_PROGRAMS", joined.empty() ? nullptr : joined.c_str());
+    return true;
+}
+
 void spawn_host32(HWND bridge) {
     wchar_t dir[4096] = {};
     DWORD n = GetModuleFileNameW(nullptr, dir, 4096);
@@ -640,6 +782,11 @@ int WINAPI WinMain(HINSTANCE instance, HINSTANCE, LPSTR, int) {
     if (!mutex || GetLastError() == ERROR_ALREADY_EXISTS) {
         if (mutex) CloseHandle(mutex);
         return 0;
+    }
+
+    if (!configure_hook_exclusions()) {
+        CloseHandle(mutex);
+        return 1;
     }
 
     InitializeCriticalSection(&g_netLock);
@@ -675,6 +822,7 @@ int WINAPI WinMain(HINSTANCE instance, HINSTANCE, LPSTR, int) {
     HOOKPROC inputCb = hookMod ? reinterpret_cast<HOOKPROC>(GetProcAddress(hookMod, "WineAccessInputHook")) : nullptr;
     WineAccessForegroundHooks hooks{hookMod, menuCb, inputCb, nullptr, nullptr, 0, &g_exclusions};
 
+    g_bootstrapperReader.start();
     spawn_host32(g_bridgeWindow);
 
     HWINEVENTHOOK evFocus = SetWinEventHook(EVENT_OBJECT_FOCUS, EVENT_OBJECT_FOCUS, nullptr,
@@ -704,6 +852,7 @@ int WINAPI WinMain(HINSTANCE instance, HINSTANCE, LPSTR, int) {
     if (evVal) UnhookWinEvent(evVal);
     if (evFg) UnhookWinEvent(evFg);
     wine_access_release_hooks(&hooks);
+    g_bootstrapperReader.stop();
     if (hookMod) FreeLibrary(hookMod);
     DestroyWindow(g_bridgeWindow);
     EnterCriticalSection(&g_netLock);

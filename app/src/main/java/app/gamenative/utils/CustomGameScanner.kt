@@ -654,12 +654,14 @@ object CustomGameScanner {
     }
 
     /**
-     * Whether [folderPath] is inside an app-managed CustomGames or VoxDeck Audiogames root
-     * and therefore ours to delete when the game is removed, unlike folders mapped in place.
+     * Whether [folderPath] is inside an app-managed CustomGames or VoxDeck Audiogames /
+     * JVPA Games root and therefore ours to delete when the game is removed, unlike
+     * folders mapped in place.
      */
     fun isManagedFolder(folderPath: String): Boolean =
         scanRootPaths.any { folderPath.startsWith("$it/") } ||
-            folderPath.startsWith("${File(DownloadService.baseDataDirPath, "files/VoxDeck/Audiogames").absolutePath}/")
+            folderPath.startsWith("${File(DownloadService.baseDataDirPath, "files/VoxDeck/Audiogames").absolutePath}/") ||
+            folderPath.startsWith("${File(DownloadService.baseDataDirPath, "files/VoxDeck/JVPAGames").absolutePath}/")
 
     /** Manually added folders plus every immediate subfolder of the scan roots. */
     private fun candidateFolders(): Set<String> {

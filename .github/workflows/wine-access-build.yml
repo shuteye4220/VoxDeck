@@ -1,0 +1,45 @@
+name: Windows accessibility helper build
+
+on:
+  pull_request:
+    paths:
+      - 'native/wine-access-android/**'
+      - '.github/workflows/wine-access-build.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install mingw-w64
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends mingw-w64
+      - name: Build android-wine-access and hook DLLs
+        run: bash native/wine-access-android/build.sh "$PWD/wine-access-out"
+      - name: Compare with the staged app assets
+        run: |
+          for file in wine-access-out/*; do
+            name=$(basename "$file")
+            staged="app/src/main/assets/voxdeck/wine-access/$name"
+            if cmp -s "$file" "$staged"; then echo "same: $name"; else echo "differs: $name"; fi
+          done
+      - uses: actions/upload-artifact@v4
+        with:
+          name: wine-access-binaries
+          path: wine-access-out/
+          if-no-files-found: error
+      - name: Print binary checksums
+        run: sha256sum wine-access-out/*
+      - name: Print binaries for transfer
+        # Lets a maintainer copy the exact CI build into app assets where
+        # artifact downloads are unavailable. Each line: name, then base64.
+        run: |
+          for file in wine-access-out/*; do
+            echo "WA-BEGIN $(basename "$file")"
+            base64 -w 0 "$file"
+            echo
+            echo "WA-END $(basename "$file")"
+          done
