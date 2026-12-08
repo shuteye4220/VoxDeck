@@ -342,7 +342,10 @@ object SenseReader {
             parts += "VoxDeck Sense. Press Space with h for help."
         }
         if (full) {
-            if (title.isNotBlank() && title != item?.label) parts += title
+            // What a dialog says before the box to type in. Its own title is often only "dialog".
+            val before = if (isDialog()) items.take(index).filter { !it.isControl }.take(4).map { it.spoken() } else emptyList()
+            if (before.isEmpty() && title.isNotBlank() && title != item?.label) parts += title
+            parts += before
             item?.let { parts += it.spoken() }
             // In a dialog, go on and read the question it's asking.
             if (isDialog()) {
