@@ -125,7 +125,7 @@ object VoxDeckHelpContent {
         ),
         VoxDeckHelpSection(
             title = "HIMS BrailleSense Keyboard (BrailleSense Mode)",
-            summary = "On a BrailleSense, its own Perkins keyboard plays the game: every chord reaches the game as the key HIMS gives it, including the arrows, Enter, Tab and Escape. Turn it on or off with BrailleSense Keyboard in the VoxDeck Game Menu.",
+            summary = "On a BrailleSense, its own Perkins keyboard plays the game: every chord reaches the game as the key HIMS gives it, including the arrows, Enter, Tab and Escape. While it plays, the screen reader stays on the game: VoxDeck's top bar is hidden from it, and its own reactions to chords are ignored. Turn it on or off with BrailleSense Keyboard in the VoxDeck Game Menu.",
             entries = listOf(
                 VoxDeckHelpEntry(
                     input = "Space with dots 1, 4, 3, 6 (or the keys either side of the space bar)",
@@ -154,6 +154,10 @@ object VoxDeckHelpContent {
                 VoxDeckHelpEntry(
                     input = "F2",
                     action = "Opens the VoxDeck Game Menu.",
+                ),
+                VoxDeckHelpEntry(
+                    input = "Space with dots 1, 3, 5 and 6",
+                    action = "Exits the game cleanly and closes VoxDeck.",
                 ),
             ),
         ),

@@ -2049,6 +2049,21 @@ fun XServerScreen(
                         !(manualResumeMode && PluviaApp.isOverlayPaused)
                 },
                 openMenu = { ui.showVoxDeckMenu = true },
+                // The same clean exit as the VoxDeck menu's Exit Game, then VoxDeck itself closes.
+                exitVoxDeck = {
+                    val closeVoxDeck: () -> Unit = {
+                        navigateBack()
+                        activity?.finishAndRemoveTask()
+                    }
+                    ui.imeInputReceiver?.hideKeyboard()
+                    if (PluviaApp.isOverlayPaused && !neverSuspend) {
+                        PluviaApp.xEnvironment?.resumeGameProcesses()
+                    }
+                    clearOverlayPauseState()
+                    ui.xServerView?.getxServer()?.winHandler?.let { wh ->
+                        exit(wh, ui.frameRating, currentAppInfo, container, appId, onExit, closeVoxDeck, "braillesense_exit")
+                    } ?: onExit(closeVoxDeck)
+                },
             )
             val observer = LifecycleEventObserver { _, event ->
                 when (event) {

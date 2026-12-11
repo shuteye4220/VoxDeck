@@ -157,6 +157,18 @@ fun VoxDeckGameOverlay(
         !showHelpDialog &&
         !showScreenTextDialog
 
+    // BrailleSense mode is typing the game's keys: keep the screen reader on the play pad, so its own
+    // reactions to chords (moving focus, Enter's click) can't press VoxDeck's buttons mid-game.
+    // Any menu or VoxDeck dialog releases the lock, so they work as usual.
+    val brailleSenseLock = brailleSenseAvailable &&
+        BrailleSenseBridge.active.value &&
+        !isGameNativeMenuOpen &&
+        !pauseDialogVisible &&
+        !showTextDialog &&
+        !showHistoryDialog &&
+        !showHelpDialog &&
+        !showScreenTextDialog
+
     DisposableEffect(context) {
         VoxDeckSpeechRouter.init(context)
         VoxDeckDirectTouchController.bind(context)
@@ -183,7 +195,10 @@ fun VoxDeckGameOverlay(
                 modifier = Modifier
                     .fillMaxWidth()
                     .statusBarsPadding()
-                    .displayCutoutPadding(),
+                    .displayCutoutPadding()
+                    // Hidden from the screen reader while BrailleSense mode locks focus (F2 opens the
+                    // same menu); still there for touch.
+                    .then(if (brailleSenseLock) Modifier.clearAndSetSemantics {} else Modifier),
             ) {
                 Row(
                     modifier = Modifier
@@ -247,7 +262,7 @@ fun VoxDeckGameOverlay(
             }
 
             // Direct Touch Play Pad region (strictly below the accessible top bar)
-            if (shouldUseDirectTouch) {
+            if (shouldUseDirectTouch || brailleSenseLock) {
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -259,11 +274,13 @@ fun VoxDeckGameOverlay(
                             VoxDeckPlayPadView(ctx).apply {
                                 this.mode = padMode
                                 this.keySink = keySink
+                                this.brailleSenseLock = brailleSenseLock
                             }
                         },
                         update = { view ->
                             view.mode = padMode
                             view.keySink = keySink
+                            view.brailleSenseLock = brailleSenseLock
                         },
                     )
                 }

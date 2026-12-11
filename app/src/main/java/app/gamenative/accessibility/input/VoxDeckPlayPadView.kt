@@ -2,7 +2,9 @@ package app.gamenative.accessibility.input
 
 import android.content.Context
 import android.os.Build
+import android.os.Bundle
 import android.os.Handler
+import android.os.SystemClock
 import android.os.Looper
 import android.os.VibrationEffect
 import android.os.Vibrator
@@ -10,6 +12,7 @@ import android.os.VibratorManager
 import android.util.TypedValue
 import android.view.MotionEvent
 import android.view.View
+import android.view.accessibility.AccessibilityNodeInfo
 import app.gamenative.R
 import com.winlator.xserver.XKeycode
 import kotlin.math.abs
@@ -45,9 +48,27 @@ class VoxDeckPlayPadView(context: Context) : View(context) {
             if (field != value) {
                 releaseAllHeldKeys()
                 field = value
-                visibility = if (value == PadMode.KEYBOARD_ONLY) GONE else VISIBLE
+                updateVisibility()
             }
         }
+
+    /**
+     * BrailleSense mode is typing the game's keys (see BrailleSenseBridge). The pad is then the only
+     * thing the screen reader can focus: it holds on to screen reader focus, and the screen reader's
+     * own commands on it (the click HIMS sends for Enter, scrolling, long press) do nothing, since
+     * the real keys already reach the game. Touch works as before.
+     */
+    var brailleSenseLock: Boolean = false
+        set(value) {
+            if (field == value) return
+            field = value
+            contentDescription = if (value) BRAILLESENSE_DESCRIPTION else DESCRIPTION
+            updateVisibility()
+            if (value) grabScreenReaderFocus()
+        }
+
+    private var lastFocusGrabMs = 0L
+    private var hasScreenReaderFocus = false // View's own flag for this isn't public API
 
     var keySink: KeySink? = null
     var hapticsEnabled: Boolean = true
@@ -90,7 +111,7 @@ class VoxDeckPlayPadView(context: Context) : View(context) {
         isClickable = true
         isFocusable = false
         importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_YES
-        contentDescription = "VoxDeck direct touch play pad"
+        contentDescription = DESCRIPTION
         setBackgroundColor(0x01000000) // Nearly transparent hit target
     }
 
@@ -326,8 +347,64 @@ class VoxDeckPlayPadView(context: Context) : View(context) {
 
     override fun onDetachedFromWindow() {
         releaseAllHeldKeys()
+        handler.removeCallbacks(grabFocus)
         super.onDetachedFromWindow()
     }
+
+    // In keyboard-only mode the pad is hidden, unless BrailleSense mode needs it as the focus holder
+    // (it still ignores touches then, so they reach the game as before).
+    private fun updateVisibility() {
+        visibility = if (mode == PadMode.KEYBOARD_ONLY && !brailleSenseLock) GONE else VISIBLE
+    }
+
+    private val grabFocus = Runnable {
+        if (brailleSenseLock && isAttachedToWindow && !hasScreenReaderFocus) {
+            lastFocusGrabMs = SystemClock.uptimeMillis()
+            performAccessibilityAction(AccessibilityNodeInfo.ACTION_ACCESSIBILITY_FOCUS, null)
+        }
+    }
+
+    private fun grabScreenReaderFocus() {
+        handler.removeCallbacks(grabFocus)
+        // Not more than about three times a second, so this can never fight the screen reader in a
+        // tight loop; a short delay lets the screen reader finish moving before focus comes back.
+        val sinceLast = SystemClock.uptimeMillis() - lastFocusGrabMs
+        handler.postDelayed(grabFocus, if (sinceLast < FOCUS_GRAB_MIN_GAP_MS) FOCUS_GRAB_MIN_GAP_MS else FOCUS_GRAB_DELAY_MS)
+    }
+
+    override fun onInitializeAccessibilityNodeInfo(info: AccessibilityNodeInfo) {
+        super.onInitializeAccessibilityNodeInfo(info)
+        if (brailleSenseLock) {
+            // Give the screen reader somewhere to send the commands it makes from chords.
+            info.addAction(AccessibilityNodeInfo.AccessibilityAction.ACTION_CLICK)
+            info.addAction(AccessibilityNodeInfo.AccessibilityAction.ACTION_LONG_CLICK)
+            info.addAction(AccessibilityNodeInfo.AccessibilityAction.ACTION_SCROLL_FORWARD)
+            info.addAction(AccessibilityNodeInfo.AccessibilityAction.ACTION_SCROLL_BACKWARD)
+        }
+    }
+
+    override fun performAccessibilityAction(action: Int, arguments: Bundle?): Boolean {
+        when (action) {
+            AccessibilityNodeInfo.ACTION_ACCESSIBILITY_FOCUS -> hasScreenReaderFocus = true
+            AccessibilityNodeInfo.ACTION_CLEAR_ACCESSIBILITY_FOCUS -> hasScreenReaderFocus = false
+        }
+        if (brailleSenseLock) {
+            when (action) {
+                AccessibilityNodeInfo.ACTION_CLICK,
+                AccessibilityNodeInfo.ACTION_LONG_CLICK,
+                AccessibilityNodeInfo.ACTION_SCROLL_FORWARD,
+                AccessibilityNodeInfo.ACTION_SCROLL_BACKWARD,
+                -> return true // the key itself reaches the game through BrailleSense mode
+                AccessibilityNodeInfo.ACTION_CLEAR_ACCESSIBILITY_FOCUS -> {
+                    val handled = super.performAccessibilityAction(action, arguments)
+                    grabScreenReaderFocus() // focus isn't allowed to wander while playing
+                    return handled
+                }
+            }
+        }
+        return super.performAccessibilityAction(action, arguments)
+    }
+
 
     private fun hapticTick(durationMs: Long) {
         if (!hapticsEnabled) return
@@ -341,6 +418,14 @@ class VoxDeckPlayPadView(context: Context) : View(context) {
             }
         } catch (_: Exception) {
         }
+    }
+
+    private companion object {
+        const val DESCRIPTION = "VoxDeck direct touch play pad"
+        const val BRAILLESENSE_DESCRIPTION =
+            "Game. BrailleSense keyboard active. F2 opens the VoxDeck menu, Space with dots 1 3 5 6 exits VoxDeck."
+        const val FOCUS_GRAB_DELAY_MS = 150L
+        const val FOCUS_GRAB_MIN_GAP_MS = 350L
     }
 
     private fun dpToPx(dp: Float): Float =

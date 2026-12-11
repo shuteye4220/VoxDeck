@@ -9,6 +9,7 @@ import android.os.Parcel
 import android.os.SystemClock
 import android.view.KeyCharacterMap
 import android.view.KeyEvent
+import androidx.compose.runtime.mutableStateOf
 import app.gamenative.accessibility.speech.VoxDeckSpeechRouter
 import com.winlator.xserver.Keyboard
 import com.winlator.xserver.XKeycode
@@ -37,7 +38,12 @@ import timber.log.Timber
  *    be passed on.)
  *  - Space+8: release anything being held.
  *  - F2: open the VoxDeck game menu (Escape and Back go to the game in BrailleSense mode).
- *  - Space+1-3-5-6, HIMS's close-app chord, is never passed to the game (it would arrive as Alt+F4).
+ *  - Space+1-3-5-6, HIMS's close-app chord: exit the game cleanly and close VoxDeck. It's never
+ *    passed to the game (it would arrive as Alt+F4).
+ *
+ * While the bridge drives a game, [active] is true and the VoxDeck overlay locks screen reader
+ * focus on its play pad (see VoxDeckPlayPadView.brailleSenseLock), so the screen reader's own
+ * reactions to chords (moving focus, clicking for Enter) can't reach VoxDeck's buttons.
  */
 object BrailleSenseBridge {
 
@@ -70,6 +76,8 @@ object BrailleSenseBridge {
         /** True while the game itself has the keyboard (no VoxDeck or GameNative menu open). */
         val gameHasInput: () -> Boolean,
         val openMenu: () -> Unit,
+        /** Exits the game cleanly, then closes VoxDeck. */
+        val exitVoxDeck: () -> Unit,
     )
 
     private val main = Handler(Looper.getMainLooper())
@@ -84,12 +92,17 @@ object BrailleSenseBridge {
     private var held: Press? = null
     private var pendingRelease: Runnable? = null
     private var announcedFor: Session? = null // say "on" once per game, not on every resume
+    // HIMS sends its close-app chord as several events (Escape, then Alt+F4 twice): exit once.
+    private var exiting = false
 
     /**
      * Set by the VoxDeck overlay while one of its own dialogs (type text, speech history, help,
      * read screen text) is open: the BrailleSense keys are for the dialog then, not the game.
      */
     var overlayDialogOpen = false
+
+    /** True while the key callback is registered for a game; the overlay locks focus then. */
+    val active = mutableStateOf(false)
 
     @Volatile private var available: Boolean? = null
 
@@ -129,6 +142,7 @@ object BrailleSenseBridge {
 
     /** The game screen came on screen. */
     fun start(context: Context, newSession: Session) {
+        if (session !== newSession) exiting = false
         session = newSession
         if (isAvailable() && isEnabled(context)) register()
     }
@@ -171,11 +185,14 @@ object BrailleSenseBridge {
                 main.post {
                     if (registered === pending) {
                         registered = reg
+                        active.value = true
                         Timber.i("[BrailleSense] Key callback registered")
                         val s = session
                         if (s != null && announcedFor !== s) {
                             announcedFor = s
-                            VoxDeckSpeechRouter.announce("BrailleSense keyboard on. F2 opens the menu.")
+                            VoxDeckSpeechRouter.announce(
+                                "BrailleSense keyboard on. F2 opens the menu. Space with dots 1 3 5 6 exits VoxDeck.",
+                            )
                         }
                     } else {
                         // Stopped while registering: take it straight back off.
@@ -186,6 +203,7 @@ object BrailleSenseBridge {
                 Timber.w(t, "[BrailleSense] Couldn't register the key callback")
                 main.post {
                     if (registered === pending) registered = null
+                    active.value = false
                     VoxDeckSpeechRouter.announce("BrailleSense keyboard unavailable")
                 }
             }
@@ -193,6 +211,7 @@ object BrailleSenseBridge {
     }
 
     private fun unregister() {
+        active.value = false
         val reg = registered ?: return
         registered = null
         if (reg.descriptor.isEmpty()) return // still registering; register() takes it back off
@@ -263,7 +282,15 @@ object BrailleSenseBridge {
         val chord = parts[2].toIntOrNull() ?: return
 
         when (chord) {
-            CLOSE_APP_CHORD -> return
+            CLOSE_APP_CHORD -> {
+                if (!exiting) {
+                    exiting = true
+                    releaseAll(announce = false)
+                    VoxDeckSpeechRouter.announce("Exiting VoxDeck")
+                    s.exitVoxDeck()
+                }
+                return
+            }
             F2 -> {
                 releaseAll(announce = false)
                 s.openMenu()

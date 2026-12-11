@@ -46,6 +46,7 @@ Help**.
 | **Space+7, then a key** | holds that key down until your next press |
 | **Space+8** | lets go of a held key |
 | **F2** | opens the VoxDeck Game Menu |
+| **Space+1-3-5-6** (HIMS's close-app chord) | exits the game cleanly and closes VoxDeck |
 
 The BrailleSense reports each chord only when you let go of it, so a key can't be held the usual
 way: Space+7 is the way to hold one, for games where you hold a key to keep moving. Each ordinary
@@ -53,13 +54,20 @@ press is held for 55 ms, the same as VoxDeck's touch taps, so games that check t
 frame still see it.
 
 HIMS's close-app chord (Space+1-3-5-6) is never passed to the game, since it would arrive as
-Alt+F4; the BrailleSense may still close VoxDeck itself.
+Alt+F4. Instead VoxDeck exits the game the same way as Exit Game in its menu, then closes.
+
+## Screen reader focus
+
+While BrailleSense mode drives a game, the screen reader is kept on the game: VoxDeck's top bar
+(VoxDeck Menu, Type Text, Read Screen, Repeat Speech) is hidden from it, and the play pad holds on
+to its focus. The screen reader's own reactions to chords, such as moving focus with the arrow
+chords or the click HIMS sends for Enter, land on the play pad and do nothing; the real keys reach
+the game through BrailleSense mode. F2 opens the VoxDeck menu instead of the top bar, and opening
+any menu or VoxDeck dialog releases the lock until you're back in the game. Keep the VoxDeck
+overlay on: the play pad is what holds focus.
 
 ## Known limits, to test
 
-- HIMS's screen reader still acts on some chords while you play: dot 8 also "clicks" whatever has
-  screen reader focus, and the arrow chords move its focus. If that disturbs a game (for example
-  by pressing a VoxDeck button), hiding the VoxDeck overlay from the game menu may help.
 - Keys HIMS doesn't name (Space+3-6, Space+7/8 outside a hold, F2 outside the menu) don't reach the
   game.
 - A real Bluetooth or USB keyboard still works as normal and gives true held keys.
