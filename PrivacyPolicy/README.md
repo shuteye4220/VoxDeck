@@ -1,78 +1,40 @@
-# Privacy Policy for GameNative
-<sub>Last Updated: July 12, 2026</sub>
+# EchoDeck privacy policy
 
-GameNative is an unofficial client application that lets you access your libraries from supported PC game stores and play your owned games on your device.
+<sub>Last updated: 15 December 2026</sub>
 
-## Data Collection and Usage
+EchoDeck is a free, open-source app for playing accessible games on Android. It's built on VoxDeck and GameNative. This page explains what leaves your phone and where it goes.
 
-**Local Storage Only**
-Sensitive data — including your login credentials and session information for the game stores you sign into (such as Steam, Epic Games, GOG, and Amazon) — is stored locally on your device. We do not collect, transmit, or store this personal information on our own servers.
+## No analytics
 
-**Game Store Integrations**
-When you sign into a supported store (Steam, Epic Games, GOG, or Amazon), your device communicates directly with that store's servers to authenticate your account and access your game library. Any data those stores collect, store, or process is governed by their own privacy policies and terms of service.
+EchoDeck doesn't collect analytics, usage statistics or crash reports, and its maintainer runs no servers that receive anything from the app. Its official builds include no analytics or billing keys, so the PostHog analytics and RevenueCat billing code that came from GameNative never starts.
 
-**Anonymous Usage Metadata**
-GameNative collects limited, non-personal technical metadata to improve compatibility and performance. This may include:
+## What stays on your phone
 
-- Game launch and close events
-- Selected configuration settings
-- Hardware category information such as GPU family or driver type
-- Performance indicators such as FPS ranges or crash flags
+- **Store sign-ins.** Your login details and sessions for Steam, Epic Games, GOG and Amazon are kept on your phone. Signing in talks directly to that store. Each store's own privacy policy covers what it does with your data.
+- **Speech.** Game speech goes to your screen reader or Android text-to-speech on your phone. The speech bridges inside Wine only connect to EchoDeck on your own phone (localhost).
+- **Read Screen Text.** Recognising text on the game screen happens on your phone. Screenshots of the game aren't sent anywhere.
+- **Games, containers and settings** stay in EchoDeck's own storage.
 
-This data:
+## What EchoDeck downloads, and from where
 
-- Does not include your name, email, store credentials, IP address, or any direct identifiers
-- Cannot be used to identify you personally
-- Is used only to improve game compatibility, recommend working settings, and prioritize development fixes
+When you browse catalogs or install games, mods and components, EchoDeck connects to the services that host them. Like any website, they see your IP address and EchoDeck's name, but EchoDeck sends them no account details.
 
-GameNative does not build user profiles, track browsing activity, or sell data to third parties.
+- **Game catalogs and downloads**: Stormux (`git.stormux.org` and the IPFS gateways `ipfs.stormux.org` and `ipfs.io`), GitHub (for mods and Linux games), blindgaming.net and jeuxvideopouraveugles.fr, plus the sites each game comes from.
+- **Windows components** such as Wine, Proton and graphics drivers: GameNative's download server, `downloads.gamenative.app`.
+- **Game details** such as play time estimates may be looked up on HowLongToBeat by game name.
 
-## Game Recommendations
+## GameNative's online services
 
-GameNative can suggest games you might like from GOG.com, based on the games you already play. **We do not send any of your game or account information to GOG unless you explicitly opt in by accepting an in-app consent prompt.** Until you consent, nothing about the games you play is shared with GOG. You can turn the feature off again at any time in **Settings → Interface → Show game recommendations**.
+Some features EchoDeck inherits from GameNative use GameNative's servers (`api.gamenative.app`). Examples are game compatibility ratings, recommended settings, community configurations, shader caches, recommendations, accounts and AI support. GameNative says its API serves only its own official builds, so these features aren't expected to work in EchoDeck. They may still send requests: for example, the compatibility check can send the names of games in your library with your phone's manufacturer and graphics chip. A future release will turn these requests off. Until then, GameNative's own privacy policy covers anything its servers receive.
 
-Once you have opted in:
+## Game recommendations from GOG
 
-- The app looks at which games you play most and most recently on your device, and shares the corresponding game identifiers with GOG's recommendation service to generate suggestions.
-- If you are signed into GOG, your GOG account identifier is included, so recommendations can be tailored and games you already own can be excluded.
-- These identifiers are sent directly to GOG's recommendation, catalog, and games-database services. GOG's handling of them is governed by GOG's own privacy policy.
+GameNative's GOG recommendations are off until you accept a consent prompt. If you opt in, the identifiers of the games you play most (and your GOG account identifier, if you're signed in) are sent to GOG to make suggestions, and links to GOG's store go through an affiliate program. Turn it off at any time under **Settings, Interface, Show game recommendations**.
 
-Recommended games link to GOG's store through an affiliate program (Commission Junction). If you follow one of these links, the affiliate network may record the click for attribution, and GameNative may earn a commission on any resulting purchase. This does not change the price you pay.
+## Deleting your data
 
-Turning recommendations off stops all of the above: no game or account information is sent to GOG for recommendations, and the recommendations section is hidden.
+Clear EchoDeck's storage in Android's settings, or uninstall it, to remove everything it stored on your phone. Data held by a game store or other service is managed through that service.
 
-## Third-Party Services
+## Questions
 
-GameNative functions as an interface to the game stores you choose to use (Steam, Epic Games, GOG, and Amazon). We have no control over or responsibility for how those platforms collect, use, or store your information. Please refer to each platform's privacy policy to understand how they handle your data.
-
-## Meta Horizon (Quest) Store Version
-
-**This section applies only to the version of GameNative distributed through the Meta Horizon Store. The free, open-source build distributed via GitHub does not collect or use any of the data described in this section.**
-
-On the Meta Horizon Store version, the app reads your Meta account ID and your subscription/entitlement status in order to confirm your access and unlock the app on that platform. This information is used only for that verification. It is processed on your device and through Meta's In-App Purchases platform, and Meta's handling of it is governed by Meta's privacy policy. We do not store it on our own servers, and we do not share or sell it.
-
-## Data Security
-
-Your login credentials and session data are stored securely on your device using your platform's standard security protocols. This data is only used to facilitate communication between your device and the game stores' servers.
-
-## Your Rights and Data Deletion
-
-You can clear all locally stored data at any time by:
-
-- Logging out of the app
-- Clearing app data through your device settings
-- Uninstalling the application
-
-We do not retain your personal information on our own servers. If you believe we hold any data associated with you — for example, support correspondence — you can request its deletion by emailing support[at]gamenative[dot]app, and we will action verified requests.
-
-## Changes to Privacy Policy
-
-We reserve the right to update this privacy policy at any time. Any changes will be effective immediately upon posting the updated policy.
-
-## Contact Information
-
-For questions about this privacy policy or GameNative's privacy practices, please contact us at support[at]gamenative[dot]app.
-
-## Age Requirements
-
-Users must be at least 13 years old to use GameNative, in accordance with the supported stores' own age requirements.
+Open an issue at [github.com/shuteye4220/VoxDeck/issues](https://github.com/shuteye4220/VoxDeck/issues).
