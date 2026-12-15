@@ -1,0 +1,5 @@
+blank_issues_enabled: true
+contact_links:
+  - name: EchoDeck Sense on a BrailleSense
+    url: https://github.com/shuteye4220/VoxDeck/tree/VoxDeckSense
+    about: Bug reports for EchoDeck Sense are welcome here too. Put "Sense" in the title.

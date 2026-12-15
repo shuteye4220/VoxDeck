@@ -180,7 +180,7 @@ fun VoxDeckWebGameDialog(
                             loadWithOverviewMode = true
                             useWideViewPort = true
                         }
-                        addJavascriptInterface(speechJsBridge, "VoxDeckWebSpeech")
+                        addJavascriptInterface(speechJsBridge, "EchoDeckWebSpeech")
                         webViewClient = object : WebViewClient() {
                             override fun shouldOverrideUrlLoading(
                                 view: WebView?,

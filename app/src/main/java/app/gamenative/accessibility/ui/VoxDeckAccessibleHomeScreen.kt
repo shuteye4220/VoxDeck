@@ -155,7 +155,7 @@ fun VoxDeckAccessibleHomeScreen(
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Text(
-                        text = if (BuildConfig.SENSE) "VoxDeck Sense" else "VoxDeck",
+                        text = if (BuildConfig.SENSE) "EchoDeck Sense" else "EchoDeck",
                         style = MaterialTheme.typography.headlineSmall,
                         modifier = Modifier.semantics { heading() },
                     )
@@ -352,7 +352,7 @@ fun VoxDeckAccessibleHomeScreen(
                             val backend = VoxDeckSpeechRouter.activeBackend().name
                             val port = VoxDeckSpeechBridgeServer.activePort
                             VoxDeckSpeechRouter.announce(
-                                "VoxDeck speech test. Active backend is $backend. Bridge port is $port.",
+                                "EchoDeck speech test. Active backend is $backend. Bridge port is $port.",
                             )
                             // Shown in a live region, so the screen reader reads it itself even
                             // when the bridge above can't speak.
@@ -419,9 +419,9 @@ fun VoxDeckAccessibleHomeScreen(
         }
         val confirmBody = when {
             item.gameSource == GameSource.CUSTOM_GAME && deletesFiles ->
-                "This will remove $displayName, its game files, and its Wine container from VoxDeck."
+                "This will remove $displayName, its game files, and its Wine container from EchoDeck."
             item.gameSource == GameSource.CUSTOM_GAME ->
-                "This will remove $displayName from VoxDeck and delete its Wine container. Your original folder on storage will not be deleted."
+                "This will remove $displayName from EchoDeck and delete its Wine container. Your original folder on storage will not be deleted."
             else ->
                 "This will uninstall $displayName and delete its downloaded files and Wine container from this device. You can reinstall it later from your library."
         }
@@ -884,7 +884,7 @@ private fun AccessibleStoresAndSettingsTab(
         item { HorizontalDivider(modifier = Modifier.padding(vertical = 4.dp)) }
         item {
             Text(
-                text = "VoxDeck Accessibility & Tools",
+                text = "EchoDeck Accessibility & Tools",
                 style = MaterialTheme.typography.titleMedium,
                 modifier = Modifier.semantics { heading() },
             )

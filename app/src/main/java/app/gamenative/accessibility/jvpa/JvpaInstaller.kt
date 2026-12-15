@@ -38,7 +38,7 @@ object JvpaInstaller {
         val internalRoot = gamesRootDir(context).absolutePath.trimEnd('/') + "/"
         if (folderPath.startsWith(internalRoot)) return true
         val legacyExt = context.getExternalFilesDir(null)?.let {
-            File(it, "VoxDeck/$COLLECTION_DIR_NAME").absolutePath.trimEnd('/') + "/"
+            File(it, "EchoDeck/$COLLECTION_DIR_NAME").absolutePath.trimEnd('/') + "/"
         }
         return legacyExt != null && folderPath.startsWith(legacyExt)
     }
@@ -68,7 +68,7 @@ object JvpaInstaller {
             val candidateDirs = buildList {
                 add(gameInstallDir(context, recipe))
                 context.getExternalFilesDir(null)?.let { ext ->
-                    add(File(ext, "VoxDeck/$COLLECTION_DIR_NAME/${recipe.id}"))
+                    add(File(ext, "EchoDeck/$COLLECTION_DIR_NAME/${recipe.id}"))
                 }
             }
 

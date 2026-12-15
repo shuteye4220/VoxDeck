@@ -327,7 +327,7 @@ fun LinuxGamesTab(
         AlertDialog(
             onDismissRequest = { pendingUninstall = null },
             title = { Text("Uninstall ${recipe.name}?") },
-            text = { Text("This removes ${recipe.name} and its downloaded Linux files from VoxDeck.") },
+            text = { Text("This removes ${recipe.name} and its downloaded Linux files from EchoDeck.") },
             confirmButton = {
                 TextButton(
                     onClick = {
@@ -414,7 +414,7 @@ private fun LinuxGameCard(
                             onClick = onPlayWeb,
                             modifier = Modifier
                                 .weight(1f)
-                                .semantics { contentDescription = "Play ${recipe.name} in VoxDeck Web View" },
+                                .semantics { contentDescription = "Play ${recipe.name} in EchoDeck Web View" },
                         ) {
                             Text("Play Now", modifier = Modifier.clearAndSetSemantics {})
                         }

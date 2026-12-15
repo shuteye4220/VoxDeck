@@ -90,7 +90,7 @@ static void build_gamepad_dir(char *out, size_t size)
 
     // fallback
     if (!base || !*base) {
-        base = "/data/data/app.voxdeck/files";
+        base = "/data/data/app.echodeck/files";
     }
 
     snprintf(out, size, "%s/gamepad_shm", base);

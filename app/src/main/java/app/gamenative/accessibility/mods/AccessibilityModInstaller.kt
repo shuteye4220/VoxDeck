@@ -329,7 +329,7 @@ object AccessibilityModInstaller {
             instanceFollowRedirects = true
             connectTimeout = 12_000
             readTimeout = 20_000
-            setRequestProperty("User-Agent", "VoxDeck/0.1 (Android)")
+            setRequestProperty("User-Agent", "EchoDeck (Android)")
             setRequestProperty("Accept", "application/vnd.github+json")
         }
         val body = try {
@@ -371,7 +371,7 @@ object AccessibilityModInstaller {
             instanceFollowRedirects = true
             connectTimeout = 15_000
             readTimeout = 45_000
-            setRequestProperty("User-Agent", "VoxDeck/0.1 (Android)")
+            setRequestProperty("User-Agent", "EchoDeck (Android)")
         }
         try {
             val code = conn.responseCode

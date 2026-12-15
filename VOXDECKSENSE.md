@@ -1,16 +1,21 @@
-# VoxDeck Sense
+# EchoDeck Sense
 
-VoxDeck for HIMS BrailleSense notetakers, speaking for itself. It's played entirely from the
+EchoDeck for HIMS BrailleSense notetakers, speaking for itself. It's played entirely from the
 BrailleSense keyboard, and HIMS's screen reader takes no part in it.
 
 ## Install
 
 Download the latest build:
 
-https://github.com/shuteye4220/VoxDeck/releases/download/sense-latest/voxdeck-sense.apk
+https://github.com/shuteye4220/VoxDeck/releases/download/echodeck-sense-latest/echodeck-sense-latest.apk
 
-It installs **beside** VoxDeck and VoxDeck Fork as **VoxDeck Sense** (ID `com.extra.han.vd`), with its
-own games and settings. Later builds install over it as updates.
+Tagged releases (`sense-v…`) on the [Releases page](https://github.com/shuteye4220/VoxDeck/releases) are tested builds. Each APK has a `.sha256` checksum file beside it.
+
+It installs **beside** EchoDeck as **EchoDeck Sense** (ID `com.extra.han.ed`), with its own games and
+settings. Later builds install over it as updates.
+
+**Coming from EchoDeck Sense?** EchoDeck Sense has a new ID and signing key, so it installs as a new app.
+Install your games again, then uninstall EchoDeck Sense.
 
 ## Why it's a separate app
 
@@ -19,7 +24,7 @@ whatever it's on, even in the middle of a game. But it leaves the keyboard alone
 starts `com.extra.han.`. [BS6 Probe](https://github.com/shuteye4220/BS6Firmware) confirmed it on a
 BrailleSense 6 mini: all ten keys tested got through, against one in an app with an ordinary name.
 
-It leaves the app's menus silent too, so VoxDeck Sense has a screen reader of its own.
+It leaves the app's menus silent too, so EchoDeck Sense has a screen reader of its own.
 
 ## Keys in the menus
 
@@ -42,11 +47,11 @@ It leaves the app's menus silent too, so VoxDeck Sense has a screen reader of it
 In an edit box, type **computer braille**, with dot 7 for capitals. Space+d deletes the character at
 the cursor, and Space+1-3 / Space+4-6 go to the start / end.
 
-**F1 and Space+1-3-5-6 (z)** always stay with the BrailleSense. Space+z closes VoxDeck Sense.
+**F1 and Space+1-3-5-6 (z)** always stay with the BrailleSense. Space+z closes EchoDeck Sense.
 
 ## Keys in a game
 
-As in [BrailleSense mode](BRAILLESENSE.md): F2 opens the VoxDeck Game Menu, and Space+7 then a key
+As in [BrailleSense mode](BRAILLESENSE.md): F2 opens the EchoDeck Game Menu, and Space+7 then a key
 holds that key until your next press. **Double-Press Arrows to Hold**, in that menu, also holds an
 arrow when you press it twice quickly. It's off to begin with, because moving quickly through a
 game's own menus would set it off.
@@ -68,12 +73,12 @@ checks, can't be read.
 
 Everything is in `app/src/main/java/app/gamenative/accessibility/sense`:
 
-- `SenseKeyHub` takes the keyboard through HIMS's input service, only while VoxDeck Sense is in front.
-  If VoxDeck gets stuck, the keys go back to the BrailleSense within three seconds.
+- `SenseKeyHub` takes the keyboard through HIMS's input service, only while EchoDeck Sense is in front.
+  If EchoDeck gets stuck, the keys go back to the BrailleSense within three seconds.
 - `SenseScreen` reads whatever window is in front through Compose's semantics, the same labels,
-  states and actions TalkBack gets, so new VoxDeck screens need nothing special.
+  states and actions TalkBack gets, so new EchoDeck screens need nothing special.
 - `SenseReader` moves through it and speaks. `SenseWeb` reads web pages.
 
-`voxdeck.sense=true` in `gradle.properties` is what makes this branch build VoxDeck Sense;
-`BuildConfig.SENSE` is what the code checks. Without it, nothing about VoxDeck changes, so the branch
+`voxdeck.sense=true` in `gradle.properties` is what makes this branch build EchoDeck Sense;
+`BuildConfig.SENSE` is what the code checks. Without it, nothing about EchoDeck changes, so the branch
 can keep merging from `main`.

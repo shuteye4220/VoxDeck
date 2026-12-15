@@ -175,7 +175,7 @@ fun VoxDeckGameOverlay(
     LaunchedEffect(pauseDialogVisible) {
         // VoxDeck Sense reads the menu itself.
         if (pauseDialogVisible && !BuildConfig.SENSE) {
-            VoxDeckSpeechRouter.announce("VoxDeck Game Menu")
+            VoxDeckSpeechRouter.announce("EchoDeck Game Menu")
         }
     }
 
@@ -199,11 +199,11 @@ fun VoxDeckGameOverlay(
                     TextButton(
                         onClick = { setPauseDialogVisible(true) },
                         modifier = Modifier.semantics {
-                            contentDescription = "VoxDeck menu, ${padMode.label}"
+                            contentDescription = "EchoDeck menu, ${padMode.label}"
                         },
                     ) {
                         Text(
-                            text = "VoxDeck Menu",
+                            text = "EchoDeck Menu",
                             color = Color.White,
                             modifier = Modifier.clearAndSetSemantics {},
                         )
@@ -332,7 +332,7 @@ fun VoxDeckGameOverlay(
             onTestSpeech = {
                 val backend = VoxDeckSpeechRouter.activeBackend().name
                 val port = VoxDeckSpeechBridgeServer.activePort
-                VoxDeckSpeechRouter.announce("VoxDeck speech bridge active on port $port using $backend")
+                VoxDeckSpeechRouter.announce("EchoDeck speech bridge active on port $port using $backend")
             },
             onOpenGameNativeMenu = {
                 setPauseDialogVisible(false)
@@ -343,7 +343,7 @@ fun VoxDeckGameOverlay(
                 setPauseDialogVisible(false)
                 overlayEnabled = next
                 VoxDeckSpeechRouter.announce(
-                    if (next) "VoxDeck touch overlay shown" else "VoxDeck touch overlay hidden. Press Shift plus Escape to open menu.",
+                    if (next) "EchoDeck touch overlay shown" else "EchoDeck touch overlay hidden. Press Shift plus Escape to open menu.",
                 )
             },
             onExitGame = {
@@ -421,7 +421,7 @@ private fun VoxDeckPauseDialog(
         onDismissRequest = onDismiss,
         title = {
             Text(
-                text = "VoxDeck Game Menu",
+                text = "EchoDeck Game Menu",
                 modifier = Modifier.semantics { heading() },
             )
         },
@@ -488,7 +488,7 @@ private fun VoxDeckPauseDialog(
                 }
                 if (!BuildConfig.SENSE) {
                     OutlinedButton(onClick = onToggleOverlay, modifier = Modifier.fillMaxWidth()) {
-                        Text(if (overlayEnabled) "Hide VoxDeck Overlay" else "Show VoxDeck Overlay")
+                        Text(if (overlayEnabled) "Hide EchoDeck Overlay" else "Show EchoDeck Overlay")
                     }
                 }
                 Button(onClick = onExitGame, modifier = Modifier.fillMaxWidth()) {

@@ -90,7 +90,7 @@
       "modRepo": "AquaRose7/Persona-4-Golden-Access",
       "modAssetPattern": "Persona.4.Golden.Access*.zip",
       "wineDllOverrides": "version=n,b",
-      "notes": "Reloaded-II accessibility mod for Persona 4 Golden. Uses Prism / UIA notifications via VoxDeck's android-wine-access bridge."
+      "notes": "Reloaded-II accessibility mod for Persona 4 Golden. Uses Prism / UIA notifications via EchoDeck's android-wine-access bridge."
     },
     {
       "id": "slay-the-spire-say-the-spire",
