@@ -28,7 +28,7 @@ object LinuxGameInstaller {
     )
 
     fun gamesRootDir(context: Context): File =
-        File(context.filesDir, "VoxDeck/LinuxGames").apply { mkdirs() }
+        File(context.filesDir, "EchoDeck/LinuxGames").apply { mkdirs() }
 
     fun gameInstallDir(context: Context, recipe: LinuxGameRecipe): File =
         File(gamesRootDir(context), recipe.id)
@@ -157,7 +157,7 @@ object LinuxGameInstaller {
             connectTimeout = 15_000
             readTimeout = 20_000
             setRequestProperty("Accept", "application/vnd.github+json")
-            setRequestProperty("User-Agent", "VoxDeck/0.1 (Android)")
+            setRequestProperty("User-Agent", "EchoDeck (Android)")
         }
         try {
             if (conn.responseCode !in 200..299) return null
@@ -207,7 +207,7 @@ object LinuxGameInstaller {
             instanceFollowRedirects = true
             connectTimeout = 15_000
             readTimeout = 30_000
-            setRequestProperty("User-Agent", "VoxDeck/0.1 (Android)")
+            setRequestProperty("User-Agent", "EchoDeck (Android)")
         }
         try {
             val code = conn.responseCode

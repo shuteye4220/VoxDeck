@@ -288,7 +288,7 @@ object LinuxNativeRuntime {
             )
             val pb = ProcessBuilder(
                 spdSay.absolutePath,
-                "VoxDeck Linux speech bridge ready on port $bridgePort and SSIP port $ssipPort.",
+                "EchoDeck Linux speech bridge ready on port $bridgePort and SSIP port $ssipPort.",
             ).redirectErrorStream(true)
             pb.environment().putAll(env)
             val proc = pb.start()

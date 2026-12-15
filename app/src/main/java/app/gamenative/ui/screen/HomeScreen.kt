@@ -68,7 +68,7 @@ fun HomeScreen(
             viewModel.onDestination(HomeDestination.Library)
         } else if (!useAccessibleShell) {
             useAccessibleShell = true
-            VoxDeckSpeechRouter.announce("Returned to VoxDeck Accessible Home")
+            VoxDeckSpeechRouter.announce("Returned to EchoDeck Accessible Home")
         } else {
             onClickExit()
         }
@@ -112,10 +112,10 @@ fun HomeScreen(
                             Button(
                                 onClick = {
                                     useAccessibleShell = true
-                                    VoxDeckSpeechRouter.announce("Returned to VoxDeck Accessible Home")
+                                    VoxDeckSpeechRouter.announce("Returned to EchoDeck Accessible Home")
                                 },
                                 modifier = Modifier.semantics {
-                                    contentDescription = "Return to VoxDeck Accessible Home"
+                                    contentDescription = "Return to EchoDeck Accessible Home"
                                 },
                             ) {
                                 Text(

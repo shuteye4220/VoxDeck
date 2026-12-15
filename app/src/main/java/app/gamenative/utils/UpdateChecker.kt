@@ -28,6 +28,9 @@ object UpdateChecker {
         .build()
 
     suspend fun checkForUpdate(context: Context): UpdateInfo? = withContext(Dispatchers.IO) {
+        // The update server is upstream GameNative's and would offer GameNative's APK, not an
+        // EchoDeck one, so EchoDeck never asks it. Updates come from EchoDeck's GitHub Releases.
+        if (BuildConfig.APPLICATION_ID.startsWith("app.echodeck")) return@withContext null
         try {
             val url = "${Constants.Misc.UPDATE_CHECK_URL}?versionCode=${BuildConfig.VERSION_CODE}&versionName=${BuildConfig.VERSION_NAME}"
             val request = Request.Builder()

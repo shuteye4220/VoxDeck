@@ -89,7 +89,7 @@ object VoxDeckHelpContent {
                 ),
                 VoxDeckHelpEntry(
                     input = "3-finger swipe Down",
-                    action = "Opens the VoxDeck Game Menu.",
+                    action = "Opens the EchoDeck Game Menu.",
                 ),
                 VoxDeckHelpEntry(
                     input = "3-finger swipe Up",
@@ -99,7 +99,7 @@ object VoxDeckHelpContent {
         ),
         VoxDeckHelpSection(
             title = "In-Game Touch Gestures (JRPG Tactile Pad)",
-            summary = "Switch to JRPG Tactile Pad inside VoxDeck Game Menu for split-screen multi-touch controls.",
+            summary = "Switch to JRPG Tactile Pad inside EchoDeck Game Menu for split-screen multi-touch controls.",
             entries = listOf(
                 VoxDeckHelpEntry(
                     input = "Left half: touch and slide",
@@ -124,49 +124,11 @@ object VoxDeckHelpContent {
             ),
         ),
         VoxDeckHelpSection(
-            title = "HIMS BrailleSense Keyboard (BrailleSense Mode)",
-            summary = "On a BrailleSense, its own Perkins keyboard plays the game: every chord reaches the game as the key HIMS gives it, including the arrows, Enter, Tab and Escape. While it plays, the screen reader stays on the game: VoxDeck's top bar is hidden from it, and its own reactions to chords are ignored. Turn it on or off with BrailleSense Keyboard in the VoxDeck Game Menu.",
-            entries = listOf(
-                VoxDeckHelpEntry(
-                    input = "Space with dots 1, 4, 3, 6 (or the keys either side of the space bar)",
-                    action = "Up, Down, Left and Right Arrow.",
-                ),
-                VoxDeckHelpEntry(
-                    input = "Dot 8 / Dot 7",
-                    action = "Enter / Backspace.",
-                ),
-                VoxDeckHelpEntry(
-                    input = "Space with dots 1 and 5 (e), or F4",
-                    action = "Escape.",
-                ),
-                VoxDeckHelpEntry(
-                    input = "Space with dots 4 and 5, or F3 / Space with dots 1 and 2",
-                    action = "Tab / Shift plus Tab.",
-                ),
-                VoxDeckHelpEntry(
-                    input = "Space with dot 7, then a key",
-                    action = "Holds that key down until your next press, for games where you hold a key to keep moving. The BrailleSense sends each chord only when you let go, so keys can't be held the usual way.",
-                ),
-                VoxDeckHelpEntry(
-                    input = "Space with dot 8",
-                    action = "Lets go of a held key.",
-                ),
-                VoxDeckHelpEntry(
-                    input = "F2",
-                    action = "Opens the VoxDeck Game Menu.",
-                ),
-                VoxDeckHelpEntry(
-                    input = "Space with dots 1, 3, 5 and 6",
-                    action = "Exits the game cleanly and closes VoxDeck.",
-                ),
-            ),
-        ),
-        VoxDeckHelpSection(
             title = "In-Game Top Bar (Always Explore by Touch)",
-            summary = "The top bar stays in normal Explore by Touch so you can always reach VoxDeck controls.",
+            summary = "The top bar stays in normal Explore by Touch so you can always reach EchoDeck controls.",
             entries = listOf(
                 VoxDeckHelpEntry(
-                    input = "VoxDeck Menu",
+                    input = "EchoDeck Menu",
                     action = "Switch input mode (Gesture Pad, JRPG Tactile Pad, or Physical Keyboard Only), switch Game Speech Output between SandFly/BackTalk and Direct Android TTS, view Speech History, open Help, or Exit Game.",
                 ),
                 VoxDeckHelpEntry(
@@ -181,7 +143,7 @@ object VoxDeckHelpContent {
         ),
         VoxDeckHelpSection(
             title = "In-Game Physical Keyboard Commands",
-            summary = "Connect a Bluetooth or USB keyboard (or switch to Physical Keyboard Only mode in VoxDeck Game Menu).",
+            summary = "Connect a Bluetooth or USB keyboard (or switch to Physical Keyboard Only mode in EchoDeck Game Menu).",
             entries = listOf(
                 VoxDeckHelpEntry(
                     input = "Standard keys (letters, numbers, arrows, Enter, Space, Tab, F1 to F12, Ctrl/Alt/Shift combos)",
@@ -193,11 +155,11 @@ object VoxDeckHelpContent {
                 ),
                 VoxDeckHelpEntry(
                     input = "Shift + Escape (or hold Escape for 2 seconds)",
-                    action = "Opens the VoxDeck Game Menu (Resume Game, Input Mode, Speech Output, Low-Latency Audio, Help, Advanced Container Menu, and Exit Game).",
+                    action = "Opens the EchoDeck Game Menu (Resume Game, Input Mode, Speech Output, Low-Latency Audio, Help, Advanced Container Menu, and Exit Game).",
                 ),
                 VoxDeckHelpEntry(
                     input = "Escape (while a menu is open or paused)",
-                    action = "Closes the open menu and returns to the game, or opens the VoxDeck Game Menu if paused.",
+                    action = "Closes the open menu and returns to the game, or opens the EchoDeck Game Menu if paused.",
                 ),
                 VoxDeckHelpEntry(
                     input = "Enter / Send inside Type Text dialog",
@@ -206,7 +168,7 @@ object VoxDeckHelpContent {
             ),
         ),
         VoxDeckHelpSection(
-            title = "VoxDeck App Keyboard & Navigation Commands",
+            title = "EchoDeck App Keyboard & Navigation Commands",
             summary = "Works across My Library, Audiogame Manager, Accessibility Mods, Linux Games, and Stores & Settings.",
             entries = listOf(
                 VoxDeckHelpEntry(
@@ -223,11 +185,11 @@ object VoxDeckHelpContent {
                 ),
                 VoxDeckHelpEntry(
                     input = "Back key or Escape",
-                    action = "Close the current dialog, return from Classic Visual View to VoxDeck Accessible Home, or go back from Downloads and App Settings.",
+                    action = "Close the current dialog, return from Classic Visual View to EchoDeck Accessible Home, or go back from Downloads and App Settings.",
                 ),
                 VoxDeckHelpEntry(
                     input = "Classic View / Accessible Home button",
-                    action = "Switch between VoxDeck's screen-reader-first shell and GameNative's classic visual view at any time.",
+                    action = "Switch between EchoDeck's screen-reader-first shell and GameNative's classic visual view at any time.",
                 ),
             ),
         ),
@@ -243,7 +205,7 @@ fun VoxDeckHelpDialog(
     onDismiss: () -> Unit,
 ) {
     DisposableEffect(Unit) {
-        VoxDeckSpeechRouter.announce("VoxDeck Controls and Gestures Help")
+        VoxDeckSpeechRouter.announce("EchoDeck Controls and Gestures Help")
         onDispose {}
     }
 
@@ -265,7 +227,7 @@ fun VoxDeckHelpDialog(
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         Text(
-                            text = "VoxDeck Controls & Help",
+                            text = "EchoDeck Controls & Help",
                             style = MaterialTheme.typography.titleLarge,
                             modifier = Modifier
                                 .weight(1f)

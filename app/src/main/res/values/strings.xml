@@ -1,5 +1,5 @@
 <resources>
-    <string name="app_name">VoxDeck</string>
+    <string name="app_name">EchoDeck</string>
     <string name="login_user">User Login</string>
     <string name="login_2fa">Two Factor</string>
     <string name="home">Home</string>
@@ -861,7 +861,7 @@
     <string name="custom_game_importing">Importing game…</string>
     <string name="custom_game_import_success">Game imported</string>
     <string name="custom_game_import_failed">Import failed</string>
-    <string name="custom_game_import_dialog_message">Select the folder containing the game. It will be imported into VoxDeck\'s storage so it can run without any storage permission. Large games may take a few minutes.</string>
+    <string name="custom_game_import_dialog_message">Select the folder containing the game. It will be imported into EchoDeck\'s storage so it can run without any storage permission. Large games may take a few minutes.</string>
     <string name="custom_game_import_remove_original">Remove original after import</string>
     <string name="base_app_shortcut_created">Shortcut created</string>
     <string name="base_app_shortcut_failed">Failed to create shortcut: %s</string>
@@ -905,7 +905,7 @@
 
     <!--Game Feedback Dialog -->
     <string name="game_feedback_game_run">GameNative Feedback (Upstream): How did the game run?</string>
-    <string name="game_feedback_issues_question">Select any issues to report to upstream GameNative (not VoxDeck):</string>
+    <string name="game_feedback_issues_question">Select any issues to report to upstream GameNative (not EchoDeck):</string>
 
 
     <!-- Profile & Menu -->
@@ -1271,10 +1271,10 @@
     <string name="settings_accounts_store_title">%1$s account</string>
     <string name="store_preparing">Preparing %1$s…</string>
     <string name="store_launch_failed_title">%1$s could not start the game</string>
-    <string name="store_install_unsupported">This %1$s game cannot be installed in VoxDeck yet.</string>
+    <string name="store_install_unsupported">This %1$s game cannot be installed in EchoDeck yet.</string>
     <string name="store_install_sizes_failed">Could not read the download size. Check your connection and try again.</string>
     <string name="store_library_signed_out">Sign in to %1$s to see your library</string>
-    <string name="store_unavailable">%1$s is not available in this version of VoxDeck yet.</string>
+    <string name="store_unavailable">%1$s is not available in this version of EchoDeck yet.</string>
     <string name="store_sign_in">Sign in</string>
     <string name="store_sign_in_failed">%1$s sign-in failed: %2$s</string>
     <string name="store_sign_in_to">Sign in to %1$s</string>
@@ -1327,10 +1327,10 @@
     <string name="gamenative_sign_in_success">You are signed in to GameNative.</string>
     <string name="gamenative_sign_in_no_browser">No browser was found to open the sign-in page. Scan the code with another device instead.</string>
     <string name="support_title">GameNative AI Help (Upstream)</string>
-    <string name="support_subtitle">Upstream GameNative AI support (not VoxDeck)</string>
+    <string name="support_subtitle">Upstream GameNative AI support (not EchoDeck)</string>
     <string name="support_refresh">Refresh</string>
     <string name="support_signed_out_title">GameNative AI Help (Upstream)</string>
-    <string name="support_signed_out_body">This is an upstream GameNative service, separate from VoxDeck. Sign in to a GameNative account to view GameNative support conversations.</string>
+    <string name="support_signed_out_body">This is an upstream GameNative service, separate from EchoDeck. Sign in to a GameNative account to view GameNative support conversations.</string>
     <string name="support_empty_title">No conversations yet</string>
     <string name="support_empty_body">To start one, choose “Get AI help” on a game in your library. Play until the problem happens, close the game, and then describe what went wrong.</string>
     <string name="support_state_waiting">Waiting for a reply</string>
@@ -1742,7 +1742,7 @@
     <string name="container_storage_unknown_error">Unknown error</string>
 
     <!-- Login Screen -->
-    <string name="login_app_name">VoxDeck</string>
+    <string name="login_app_name">EchoDeck</string>
     <string name="login_privacy_policy">Privacy Policy</string>
     <string name="login_welcome_back">Welcome Back</string>
     <string name="login_subtitle">Sign in to access your Steam library</string>

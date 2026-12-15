@@ -1769,10 +1769,7 @@ fun XServerScreen(
         Timber.i("onActivityDestroyed")
         exit(ui.xServerView!!.getxServer().winHandler, ui.frameRating, currentAppInfo, container, appId, onExit, navigateBack, "activity_destroyed")
     }
-    val onKeyEvent: (AndroidEvent.KeyEvent) -> Boolean = onKey@{
-        // BrailleSense mode delivers the BrailleSense keyboard's keys itself; drop the duplicate
-        // Android key events (and the system Back that its Escape chords also send) while playing.
-        if (app.gamenative.accessibility.input.BrailleSenseBridge.shouldSwallow(it.event)) return@onKey true
+    val onKeyEvent: (AndroidEvent.KeyEvent) -> Boolean = {
         val isKeyboard = Keyboard.isKeyboardDevice(it.event.device)
         val isPhysicalKeyboard = isKeyboard && it.event.device?.isVirtual != true
         val isGamepad = ExternalController.isGameController(it.event.device)
@@ -2029,54 +2026,6 @@ fun XServerScreen(
             onDispose {
                 currentXServerViewAsView.removeOnAttachStateChangeListener(attachStateListener)
                 lifecycleOwner.lifecycle.removeObserver(observer)
-            }
-        }
-    }
-
-    // BrailleSense mode: play with a HIMS BrailleSense's own keyboard (see BrailleSenseBridge).
-    // Runs only on a BrailleSense, while this screen is resumed.
-    DisposableEffect(lifecycleOwner, ui.xServerView) {
-        if (ui.xServerView == null) {
-            onDispose { }
-        } else {
-            val bridge = app.gamenative.accessibility.input.BrailleSenseBridge
-            val appContext = context.applicationContext
-            val session = app.gamenative.accessibility.input.BrailleSenseBridge.Session(
-                xServer = { ui.xServerView?.getxServer() },
-                keyboard = { ui.keyboard },
-                gameHasInput = {
-                    !(ui.showElementEditor || ui.keepPausedForEditor || ui.showQuickMenu || ui.isEditMode || ui.showVoxDeckMenu) &&
-                        !(manualResumeMode && PluviaApp.isOverlayPaused)
-                },
-                openMenu = { ui.showVoxDeckMenu = true },
-                // The same clean exit as the VoxDeck menu's Exit Game, then VoxDeck itself closes.
-                exitVoxDeck = {
-                    val closeVoxDeck: () -> Unit = {
-                        navigateBack()
-                        activity?.finishAndRemoveTask()
-                    }
-                    ui.imeInputReceiver?.hideKeyboard()
-                    if (PluviaApp.isOverlayPaused && !neverSuspend) {
-                        PluviaApp.xEnvironment?.resumeGameProcesses()
-                    }
-                    clearOverlayPauseState()
-                    ui.xServerView?.getxServer()?.winHandler?.let { wh ->
-                        exit(wh, ui.frameRating, currentAppInfo, container, appId, onExit, closeVoxDeck, "braillesense_exit")
-                    } ?: onExit(closeVoxDeck)
-                },
-            )
-            val observer = LifecycleEventObserver { _, event ->
-                when (event) {
-                    Lifecycle.Event.ON_RESUME -> bridge.start(appContext, session)
-                    Lifecycle.Event.ON_PAUSE -> bridge.stop()
-                    else -> Unit
-                }
-            }
-            // addObserver replays the current state, so a resumed screen starts the bridge now.
-            lifecycleOwner.lifecycle.addObserver(observer)
-            onDispose {
-                lifecycleOwner.lifecycle.removeObserver(observer)
-                bridge.stop()
             }
         }
     }
@@ -3797,7 +3746,7 @@ private fun ManualResumeOverlay(
     val resumeButtonFocusRequester = remember { FocusRequester() }
     LaunchedEffect(Unit) {
         app.gamenative.accessibility.speech.VoxDeckSpeechRouter.announce(
-            "Game paused. Choose Resume Game, VoxDeck Menu, or Exit Game.",
+            "Game paused. Choose Resume Game, EchoDeck Menu, or Exit Game.",
         )
         runCatching { resumeButtonFocusRequester.requestFocus() }
     }
@@ -3845,7 +3794,7 @@ private fun ManualResumeOverlay(
                         .fillMaxWidth()
                         .focusable(),
                 ) {
-                    Text("VoxDeck Menu")
+                    Text("EchoDeck Menu")
                 }
                 OutlinedButton(
                     onClick = onExitGame,

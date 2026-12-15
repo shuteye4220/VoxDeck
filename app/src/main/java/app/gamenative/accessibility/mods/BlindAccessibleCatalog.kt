@@ -47,7 +47,7 @@ data class CommunitySyncResult(
 object BlindAccessibleCatalog {
 
     private const val SEED_ASSET_PATH = "voxdeck/blind-accessible-seed.json"
-    private const val CACHE_DIR_NAME = "VoxDeck/cache"
+    private const val CACHE_DIR_NAME = "EchoDeck/cache"
     private const val CATALOG_CACHE_FILE = "blind-accessible-catalog.json"
     private const val FEED_CACHE_FILE = "blindgaming-feed.json"
 
@@ -348,7 +348,7 @@ object BlindAccessibleCatalog {
             instanceFollowRedirects = true
             connectTimeout = 12_000
             readTimeout = 20_000
-            setRequestProperty("User-Agent", "VoxDeck/0.1 (Android)")
+            setRequestProperty("User-Agent", "EchoDeck (Android)")
         }
         try {
             val code = conn.responseCode

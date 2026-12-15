@@ -182,7 +182,7 @@ fun AudiogameManagerTab(
             onDismissRequest = { pendingUninstall = null },
             title = { Text("Uninstall ${recipe.name}?") },
             text = {
-                Text("This will delete ${recipe.name}, its downloaded files, and its Wine container from VoxDeck.")
+                Text("This will delete ${recipe.name}, its downloaded files, and its Wine container from EchoDeck.")
             },
             confirmButton = {
                 TextButton(

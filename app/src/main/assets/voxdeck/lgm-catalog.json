@@ -480,7 +480,7 @@
       "agmEquivalentId": "",
       "usesSpeechDispatcher": true,
       "launchHint": "gamePath=\"${installPath}/monkeyspank\"",
-      "description": "Open-source Python accessible game using Speech Dispatcher (bridged via VoxDeck's Python speechd shim)."
+      "description": "Open-source Python accessible game using Speech Dispatcher (bridged via EchoDeck's Python speechd shim)."
     },
     {
       "id": "numnastics",
@@ -499,7 +499,7 @@
       "agmEquivalentId": "",
       "usesSpeechDispatcher": true,
       "launchHint": "\"${installPath}/numnastics/numnastics\"",
-      "description": "Open-source Python accessible game using Speech Dispatcher (bridged via VoxDeck's Python speechd shim)."
+      "description": "Open-source Python accessible game using Speech Dispatcher (bridged via EchoDeck's Python speechd shim)."
     },
     {
       "id": "onslaught",
@@ -621,7 +621,7 @@
       "agmEquivalentId": "",
       "usesSpeechDispatcher": true,
       "launchHint": "gamePath=\"${installPath}/PlayPalace11/clients\"",
-      "description": "Open-source Python accessible game using Speech Dispatcher (bridged via VoxDeck's Python speechd shim)."
+      "description": "Open-source Python accessible game using Speech Dispatcher (bridged via EchoDeck's Python speechd shim)."
     },
     {
       "id": "quentinc-play-room",
@@ -719,7 +719,7 @@
       "agmEquivalentId": "",
       "usesSpeechDispatcher": true,
       "launchHint": "\"${installPath}/slaythetext/main.py\"",
-      "description": "Open-source Python accessible game using Speech Dispatcher (bridged via VoxDeck's Python speechd shim)."
+      "description": "Open-source Python accessible game using Speech Dispatcher (bridged via EchoDeck's Python speechd shim)."
     },
     {
       "id": "soul-trapper",
@@ -780,7 +780,7 @@
       "agmEquivalentId": "",
       "usesSpeechDispatcher": true,
       "launchHint": "",
-      "description": "Open-source Python accessible game using Speech Dispatcher (bridged via VoxDeck's Python speechd shim)."
+      "description": "Open-source Python accessible game using Speech Dispatcher (bridged via EchoDeck's Python speechd shim)."
     },
     {
       "id": "soundstrider",

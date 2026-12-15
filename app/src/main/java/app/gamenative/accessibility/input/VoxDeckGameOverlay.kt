@@ -32,7 +32,6 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -107,16 +106,6 @@ fun VoxDeckGameOverlay(
     var showHelpDialog by remember { mutableStateOf(false) }
     var showScreenTextDialog by remember { mutableStateOf(false) }
     var screenTextBusy by remember { mutableStateOf(false) }
-    // BrailleSense mode: keys go to these dialogs, not the game, while one is open.
-    val brailleSenseAvailable = remember { BrailleSenseBridge.isAvailable() }
-    var brailleSenseOn by remember { mutableStateOf(BrailleSenseBridge.isEnabled(context)) }
-    SideEffect {
-        BrailleSenseBridge.overlayDialogOpen =
-            showTextDialog || showHistoryDialog || showHelpDialog || showScreenTextDialog
-    }
-    DisposableEffect(Unit) {
-        onDispose { BrailleSenseBridge.overlayDialogOpen = false }
-    }
     var screenTextResult by remember { mutableStateOf<VoxDeckScreenText.Result?>(null) }
     val hostView = LocalView.current
     val scope = rememberCoroutineScope()
@@ -132,7 +121,6 @@ fun VoxDeckGameOverlay(
             }
         }
     }
-
 
     val keySink = remember(xServerProvider) {
         VoxDeckXServerKeySink(
@@ -157,18 +145,6 @@ fun VoxDeckGameOverlay(
         !showHelpDialog &&
         !showScreenTextDialog
 
-    // BrailleSense mode is typing the game's keys: keep the screen reader on the play pad, so its own
-    // reactions to chords (moving focus, Enter's click) can't press VoxDeck's buttons mid-game.
-    // Any menu or VoxDeck dialog releases the lock, so they work as usual.
-    val brailleSenseLock = brailleSenseAvailable &&
-        BrailleSenseBridge.active.value &&
-        !isGameNativeMenuOpen &&
-        !pauseDialogVisible &&
-        !showTextDialog &&
-        !showHistoryDialog &&
-        !showHelpDialog &&
-        !showScreenTextDialog
-
     DisposableEffect(context) {
         VoxDeckSpeechRouter.init(context)
         VoxDeckDirectTouchController.bind(context)
@@ -183,7 +159,7 @@ fun VoxDeckGameOverlay(
 
     LaunchedEffect(pauseDialogVisible) {
         if (pauseDialogVisible) {
-            VoxDeckSpeechRouter.announce("VoxDeck Game Menu")
+            VoxDeckSpeechRouter.announce("EchoDeck Game Menu")
         }
     }
 
@@ -195,10 +171,7 @@ fun VoxDeckGameOverlay(
                 modifier = Modifier
                     .fillMaxWidth()
                     .statusBarsPadding()
-                    .displayCutoutPadding()
-                    // Hidden from the screen reader while BrailleSense mode locks focus (F2 opens the
-                    // same menu); still there for touch.
-                    .then(if (brailleSenseLock) Modifier.clearAndSetSemantics {} else Modifier),
+                    .displayCutoutPadding(),
             ) {
                 Row(
                     modifier = Modifier
@@ -210,11 +183,11 @@ fun VoxDeckGameOverlay(
                     TextButton(
                         onClick = { setPauseDialogVisible(true) },
                         modifier = Modifier.semantics {
-                            contentDescription = "VoxDeck menu, ${padMode.label}"
+                            contentDescription = "EchoDeck menu, ${padMode.label}"
                         },
                     ) {
                         Text(
-                            text = "VoxDeck Menu",
+                            text = "EchoDeck Menu",
                             color = Color.White,
                             modifier = Modifier.clearAndSetSemantics {},
                         )
@@ -262,7 +235,7 @@ fun VoxDeckGameOverlay(
             }
 
             // Direct Touch Play Pad region (strictly below the accessible top bar)
-            if (shouldUseDirectTouch || brailleSenseLock) {
+            if (shouldUseDirectTouch) {
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -274,13 +247,11 @@ fun VoxDeckGameOverlay(
                             VoxDeckPlayPadView(ctx).apply {
                                 this.mode = padMode
                                 this.keySink = keySink
-                                this.brailleSenseLock = brailleSenseLock
                             }
                         },
                         update = { view ->
                             view.mode = padMode
                             view.keySink = keySink
-                            view.brailleSenseLock = brailleSenseLock
                         },
                     )
                 }
@@ -295,15 +266,6 @@ fun VoxDeckGameOverlay(
             overlayEnabled = overlayEnabled,
             lowLatencyAudioEnabled = lowLatencyAudioEnabled,
             onToggleLowLatencyAudio = onToggleLowLatencyAudio,
-            brailleSenseOn = if (brailleSenseAvailable) brailleSenseOn else null,
-            onToggleBrailleSense = {
-                val next = !brailleSenseOn
-                brailleSenseOn = next
-                BrailleSenseBridge.setEnabled(context, next)
-                VoxDeckSpeechRouter.announce(
-                    if (next) "BrailleSense keyboard on" else "BrailleSense keyboard off",
-                )
-            },
             onSelectMode = { nextMode ->
                 padMode = nextMode
                 VoxDeckSpeechRouter.announce("Input mode: ${nextMode.label}")
@@ -340,7 +302,7 @@ fun VoxDeckGameOverlay(
             onTestSpeech = {
                 val backend = VoxDeckSpeechRouter.activeBackend().name
                 val port = VoxDeckSpeechBridgeServer.activePort
-                VoxDeckSpeechRouter.announce("VoxDeck speech bridge active on port $port using $backend")
+                VoxDeckSpeechRouter.announce("EchoDeck speech bridge active on port $port using $backend")
             },
             onOpenGameNativeMenu = {
                 setPauseDialogVisible(false)
@@ -351,7 +313,7 @@ fun VoxDeckGameOverlay(
                 setPauseDialogVisible(false)
                 overlayEnabled = next
                 VoxDeckSpeechRouter.announce(
-                    if (next) "VoxDeck touch overlay shown" else "VoxDeck touch overlay hidden. Press Shift plus Escape to open menu.",
+                    if (next) "EchoDeck touch overlay shown" else "EchoDeck touch overlay hidden. Press Shift plus Escape to open menu.",
                 )
             },
             onExitGame = {
@@ -408,8 +370,6 @@ private fun VoxDeckPauseDialog(
     overlayEnabled: Boolean,
     lowLatencyAudioEnabled: Boolean,
     onToggleLowLatencyAudio: (() -> Unit)?,
-    brailleSenseOn: Boolean?, // null when this isn't a BrailleSense
-    onToggleBrailleSense: () -> Unit,
     onSelectMode: (VoxDeckPlayPadView.PadMode) -> Unit,
     onToggleSpeechBackend: () -> Unit,
     onOpenTextEntry: () -> Unit,
@@ -427,7 +387,7 @@ private fun VoxDeckPauseDialog(
         onDismissRequest = onDismiss,
         title = {
             Text(
-                text = "VoxDeck Game Menu",
+                text = "EchoDeck Game Menu",
                 modifier = Modifier.semantics { heading() },
             )
         },
@@ -458,11 +418,6 @@ private fun VoxDeckPauseDialog(
                 OutlinedButton(onClick = onToggleSpeechBackend, modifier = Modifier.fillMaxWidth()) {
                     Text("Speech: ${preferredBackend.label}")
                 }
-                if (brailleSenseOn != null) {
-                    OutlinedButton(onClick = onToggleBrailleSense, modifier = Modifier.fillMaxWidth()) {
-                        Text("BrailleSense Keyboard: ${if (brailleSenseOn) "On" else "Off"}")
-                    }
-                }
                 if (onToggleLowLatencyAudio != null) {
                     OutlinedButton(onClick = onToggleLowLatencyAudio, modifier = Modifier.fillMaxWidth()) {
                         val stateLabel = if (lowLatencyAudioEnabled) "On" else "Off"
@@ -485,7 +440,7 @@ private fun VoxDeckPauseDialog(
                     Text("Advanced Container Menu")
                 }
                 OutlinedButton(onClick = onToggleOverlay, modifier = Modifier.fillMaxWidth()) {
-                    Text(if (overlayEnabled) "Hide VoxDeck Overlay" else "Show VoxDeck Overlay")
+                    Text(if (overlayEnabled) "Hide EchoDeck Overlay" else "Show EchoDeck Overlay")
                 }
                 Button(onClick = onExitGame, modifier = Modifier.fillMaxWidth()) {
                     Text("Exit Game")
