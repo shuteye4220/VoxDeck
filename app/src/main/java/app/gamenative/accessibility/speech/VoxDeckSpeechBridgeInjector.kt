@@ -94,7 +94,7 @@ object VoxDeckSpeechBridgeInjector {
         try {
             WineRegistryEditor(systemReg).use { editor ->
                 editor.setCreateKeyIfNotExist(true)
-                editor.setStringValue(RUN_REG_KEY, "VoxDeckWineAccess", WINE_ACCESS_WIN_PATH)
+                editor.setStringValue(RUN_REG_KEY, "EchoDeckWineAccess", WINE_ACCESS_WIN_PATH)
 
                 // Register CLSID_SpVoice and ProgID SAPI.SpVoice for SAPI 5 COM and VB6 CreateObject games.
                 val spVoiceClsid = "{96749377-3391-11D2-9EE3-00C04F797396}"

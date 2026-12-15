@@ -258,7 +258,7 @@ def parse_install_game(
     elif "python" in lower and not direct_downloads:
         runtime_kind = "LINUX_PYTHON"
         uses_spd = True
-        desc = "Open-source Python accessible game using Speech Dispatcher (bridged via VoxDeck's Python speechd shim)."
+        desc = "Open-source Python accessible game using Speech Dispatcher (bridged via EchoDeck's Python speechd shim)."
     elif direct_downloads:
         runtime_kind = "LINUX_NATIVE_ARCHIVE"
         extra = " Windows version also available in Audiogame Manager." if agm_equiv else ""

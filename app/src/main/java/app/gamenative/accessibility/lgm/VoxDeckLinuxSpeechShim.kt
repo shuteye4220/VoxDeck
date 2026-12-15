@@ -23,7 +23,7 @@ object VoxDeckLinuxSpeechShim {
     )
 
     fun shimRootDir(context: Context): File =
-        File(context.filesDir, "VoxDeck/LinuxSpeechShim").apply { mkdirs() }
+        File(context.filesDir, "EchoDeck/LinuxSpeechShim").apply { mkdirs() }
 
     /**
      * Resolves the SELinux-executable ARM64 spd-say binary packaged in jniLibs

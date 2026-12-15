@@ -90,7 +90,7 @@ class VoxDeckPlayPadView(context: Context) : View(context) {
         isClickable = true
         isFocusable = false
         importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_YES
-        contentDescription = "VoxDeck direct touch play pad"
+        contentDescription = "EchoDeck direct touch play pad"
         setBackgroundColor(0x01000000) // Nearly transparent hit target
     }
 

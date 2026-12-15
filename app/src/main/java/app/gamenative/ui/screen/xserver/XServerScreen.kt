@@ -3746,7 +3746,7 @@ private fun ManualResumeOverlay(
     val resumeButtonFocusRequester = remember { FocusRequester() }
     LaunchedEffect(Unit) {
         app.gamenative.accessibility.speech.VoxDeckSpeechRouter.announce(
-            "Game paused. Choose Resume Game, VoxDeck Menu, or Exit Game.",
+            "Game paused. Choose Resume Game, EchoDeck Menu, or Exit Game.",
         )
         runCatching { resumeButtonFocusRequester.requestFocus() }
     }
@@ -3794,7 +3794,7 @@ private fun ManualResumeOverlay(
                         .fillMaxWidth()
                         .focusable(),
                 ) {
-                    Text("VoxDeck Menu")
+                    Text("EchoDeck Menu")
                 }
                 OutlinedButton(
                     onClick = onExitGame,

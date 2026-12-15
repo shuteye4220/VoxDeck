@@ -65,16 +65,16 @@ android {
     }
 
     defaultConfig {
-        applicationId = "app.voxdeck"
-        // Fork builds pass e.g. -PidSuffix=.fork, so they install beside the official VoxDeck
-        // instead of clashing with its signature, under their own name (e.g. "VoxDeck Fork") so a
-        // screen reader can tell the two apart. Without it, nothing changes.
+        applicationId = "app.echodeck"
+        // Test builds can pass e.g. -PidSuffix=.test, so they install beside the released EchoDeck
+        // under their own name (e.g. "EchoDeck Test") that a screen reader can tell apart.
+        // Without it, nothing changes.
         manifestPlaceholders["appLabel"] = "@string/app_name"
         (project.findProperty("idSuffix") as String?)?.let {
             val suffixName = it.trimStart('.')
             applicationIdSuffix = it
             versionNameSuffix = "-$suffixName"
-            manifestPlaceholders["appLabel"] = "VoxDeck " + suffixName.replaceFirstChar(Char::uppercase)
+            manifestPlaceholders["appLabel"] = "EchoDeck " + suffixName.replaceFirstChar(Char::uppercase)
         }
 
         minSdk = 26
@@ -83,8 +83,8 @@ android {
         buildConfigField("boolean", "XR_BUILD", "false")
         buildConfigField("boolean", "MODERN_XR", "false")
 
-        versionCode = 10
-        versionName = "0.1.9-voxdeck"
+        versionCode = 11
+        versionName = "0.2.0"
 
         buildConfigField("boolean", "GOLD", "false")
         fun secret(name: String) =
@@ -92,7 +92,7 @@ android {
 
         buildConfigField("String", "POSTHOG_API_KEY", "\"${secret("POSTHOG_API_KEY")}\"")
         buildConfigField("String", "POSTHOG_HOST",  "\"${secret("POSTHOG_HOST")}\"")
-        buildConfigField("String", "REVENUECAT_API_KEY", "\"${secret("REVENUECAT_API_KEY").ifEmpty { "goog_iCoffJTvTFYjqalcgCdtXDErPQa" }}\"")
+        buildConfigField("String", "REVENUECAT_API_KEY", "\"${secret("REVENUECAT_API_KEY")}\"")
         buildConfigField("String", "STEAMGRIDDB_API_KEY", "\"${secret("STEAMGRIDDB_API_KEY")}\"")
         buildConfigField("String", "CLOUD_PROJECT_NUMBER", "\"${secret("CLOUD_PROJECT_NUMBER")}\"")
         val iconValue = "@mipmap/ic_launcher"
