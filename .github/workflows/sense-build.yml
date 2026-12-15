@@ -1,11 +1,14 @@
-name: VoxDeck Sense build
+name: Build EchoDeck Sense
 
-# Builds the VoxDeckSense branch: VoxDeck with its own voice, for HIMS BrailleSense notetakers.
-# It installs beside VoxDeck and VoxDeck Fork, as com.extra.han.vd, and is published to the
-# sense-latest pre-release for a stable download link. See VOXDECKSENSE.md.
+# Builds the VoxDeckSense branch as EchoDeck Sense: EchoDeck with its own voice, for HIMS
+# BrailleSense notetakers. It installs beside EchoDeck as com.extra.han.ed. See VOXDECKSENSE.md.
+#   push to VoxDeckSense -> tests, a signed build, published as the "echodeck-sense-latest" pre-release
+#   tag sense-vX.Y.Z     -> tests, a signed build, published as that release with a SHA-256 checksum
+# Signing uses the same three repository secrets as EchoDeck (see build.yml).
 on:
   push:
     branches: [ "VoxDeckSense" ]
+    tags: [ "sense-v*" ]
     paths-ignore:
       - '**.md'
   workflow_dispatch:
@@ -14,37 +17,15 @@ permissions:
   contents: read
 
 concurrency:
-  group: sense-build
-  cancel-in-progress: true
+  group: sense-build-${{ github.ref }}
+  cancel-in-progress: ${{ !startsWith(github.ref, 'refs/tags/') }}
 
 jobs:
-  test:
-    runs-on: ubuntu-latest
-    timeout-minutes: 60
-    steps:
-      - uses: actions/checkout@v4
-
-      - name: Check out leveldb + snappy submodules
-        run: git submodule update --init --recursive iq80-leveldb/upstream snappy-java/upstream
-
-      - uses: actions/setup-java@v4
-        with:
-          java-version: '17'
-          distribution: 'temurin'
-
-      - uses: gradle/actions/setup-gradle@v4
-
-      - name: Placeholder credentials
-        run: printf 'POSTHOG_API_KEY=dummy\nPOSTHOG_HOST=https://us.i.posthog.com\n' > local.properties
-
-      - name: Test VoxDeck Sense
-        run: ./gradlew -Pkotlin.daemon.jvmargs=-Xmx4g :app:testModernDebugUnitTest --tests 'app.gamenative.accessibility.sense.*' --tests 'app.gamenative.accessibility.speech.*' --tests 'app.gamenative.accessibility.ui.VoxDeckHelpTest'
-
   build:
     runs-on: ubuntu-latest
-    timeout-minutes: 60
-    permissions:
-      contents: write # to publish the APK as a release
+    timeout-minutes: 120
+    outputs:
+      apk: ${{ steps.sign.outputs.apk }}
     steps:
       - name: Free disk space
         run: |
@@ -68,36 +49,106 @@ jobs:
           java-version: '17'
           distribution: 'temurin'
 
+      # The secrets Gradle plugin needs this file to exist. It stays empty, so no telemetry keys.
+      - name: Create an empty local.properties
+        run: touch local.properties
+
+      - name: Validate Gradle wrapper
+        uses: gradle/actions/wrapper-validation@v4
+
       - uses: gradle/actions/setup-gradle@v4
 
-      - name: Placeholder credentials
-        run: printf 'POSTHOG_API_KEY=dummy\nPOSTHOG_HOST=https://us.i.posthog.com\n' > local.properties
+      - name: Check the tag matches the app version
+        if: startsWith(github.ref, 'refs/tags/sense-v')
+        run: |
+          version=$(sed -nE 's/^\s*versionName = "([^"]+)".*/\1/p' app/build.gradle.kts | head -n 1)
+          if [ "sense-v$version" != "$GITHUB_REF_NAME" ]; then
+            echo "::error::Tag $GITHUB_REF_NAME doesn't match versionName $version in app/build.gradle.kts"
+            exit 1
+          fi
 
-      # voxdeck.sense=true in this branch's gradle.properties makes this VoxDeck Sense.
+      - name: Test EchoDeck Sense
+        timeout-minutes: 45
+        run: ./gradlew -Pkotlin.daemon.jvmargs=-Xmx4g :app:testModernDebugUnitTest --tests 'app.gamenative.accessibility.sense.*' --tests 'app.gamenative.accessibility.speech.*' --tests 'app.gamenative.accessibility.ui.VoxDeckHelpTest'
+
+      # voxdeck.sense=true in this branch's gradle.properties makes this EchoDeck Sense.
+      # No telemetry keys are passed, so PostHog stays off.
       - name: Build modern ARM64 APK
         run: ./gradlew -Pkotlin.daemon.jvmargs=-Xmx4g :app:assembleModernRelease
 
-      # The same public sideload key as the fork build, so each build installs over the last.
       - name: Sign the APK
+        id: sign
+        env:
+          KEYSTORE_B64: ${{ secrets.ECHODECK_KEYSTORE_B64 }}
+          KEYSTORE_PASSWORD: ${{ secrets.ECHODECK_KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.ECHODECK_KEY_ALIAS }}
         run: |
+          if [ -z "$KEYSTORE_B64" ] || [ -z "$KEYSTORE_PASSWORD" ] || [ -z "$KEY_ALIAS" ]; then
+            echo "::error::The EchoDeck signing secrets aren't set, so this build can't be published."
+            exit 1
+          fi
+          keystore="$RUNNER_TEMP/echodeck-release.p12"
+          trap 'rm -f "$keystore"' EXIT
+          printf '%s' "$KEYSTORE_B64" | base64 -d > "$keystore"
+          if [ "$GITHUB_REF_TYPE" = "tag" ]; then
+            name="echodeck-sense-${GITHUB_REF_NAME#sense-v}.apk"
+          else
+            name="echodeck-sense-latest.apk"
+          fi
           apk=$(ls app/build/outputs/apk/modern/release/*.apk | head -n 1)
           tools=$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -n 1)
-          "$tools/apksigner" sign \
-            --ks signing/voxdeck-fork.p12 --ks-type PKCS12 --ks-key-alias voxdeck-fork \
-            --ks-pass pass:voxdeck-fork --key-pass pass:voxdeck-fork \
-            --out voxdeck-sense.apk "$apk"
-          "$tools/apksigner" verify --print-certs voxdeck-sense.apk | head -n 3
-          # The name is what makes HIMS's screen reader stand aside.
-          "$tools/aapt2" dump packagename voxdeck-sense.apk | grep -x 'com.extra.han.vd'
-          ls -la voxdeck-sense.apk
+          "$tools/apksigner" sign --ks "$keystore" --ks-type PKCS12 --ks-key-alias "$KEY_ALIAS" \
+            --ks-pass env:KEYSTORE_PASSWORD --key-pass env:KEYSTORE_PASSWORD \
+            --out "$name" "$apk"
+          "$tools/apksigner" verify --print-certs "$name" | head -n 3
+          # The ID is what makes HIMS's screen reader stand aside.
+          "$tools/aapt2" dump packagename "$name" | grep -x 'com.extra.han.ed'
+          sha256sum "$name" > "$name.sha256"
+          echo "apk=$name" >> "$GITHUB_OUTPUT"
 
-      - name: Publish to the sense-latest pre-release
+      - uses: actions/upload-artifact@v4
+        with:
+          name: echodeck-sense-apk
+          path: |
+            ${{ steps.sign.outputs.apk }}
+            ${{ steps.sign.outputs.apk }}.sha256
+          retention-days: 7
+
+  publish:
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: echodeck-sense-apk
+
+      - name: Publish echodeck-sense-latest
+        if: github.ref == 'refs/heads/VoxDeckSense'
         env:
           GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          APK: ${{ needs.build.outputs.apk }}
         run: |
-          gh release delete sense-latest --yes --cleanup-tag || true
-          gh release create sense-latest voxdeck-sense.apk \
+          gh release delete echodeck-sense-latest --yes --cleanup-tag || true
+          gh release create echodeck-sense-latest "$APK" "$APK.sha256" \
             --prerelease \
             --target "$GITHUB_SHA" \
-            --title "VoxDeck Sense (latest build)" \
-            --notes "For HIMS BrailleSense. Built from ${GITHUB_REF_NAME} at ${GITHUB_SHA::7}. Installs beside VoxDeck."
+            --title "EchoDeck Sense (latest build)" \
+            --notes "For HIMS BrailleSense notetakers. Untested build of VoxDeckSense at ${GITHUB_SHA::7}. Installs beside EchoDeck as com.extra.han.ed."
+          # Retire the old VoxDeck Sense download, now that EchoDeck Sense replaces it.
+          gh release delete sense-latest --yes --cleanup-tag || true
+
+      - name: Publish the tagged release
+        if: startsWith(github.ref, 'refs/tags/sense-v')
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          APK: ${{ needs.build.outputs.apk }}
+        run: |
+          # --latest=false keeps the newest EchoDeck release as the repository's "Latest".
+          gh release create "$GITHUB_REF_NAME" "$APK" "$APK.sha256" \
+            --verify-tag --latest=false \
+            --title "EchoDeck Sense ${GITHUB_REF_NAME#sense-v}" \
+            --notes "For HIMS BrailleSense notetakers. Check the download with \`sha256sum -c ${APK}.sha256\`."

@@ -36,7 +36,7 @@ object AudiogameInstaller {
     fun gamesRootDir(context: Context, collectionDirName: String = "Audiogames"): File {
         // Store games on internal ext4/f2fs storage instead of FUSE /storage/emulated/0
         // to avoid Android 14+ FUSE ENOTCONN (error=107) failures when launching Wine.
-        return File(context.filesDir, "VoxDeck/$collectionDirName").apply { mkdirs() }
+        return File(context.filesDir, "EchoDeck/$collectionDirName").apply { mkdirs() }
     }
 
     fun isAudiogameFolder(context: Context, folderPath: String): Boolean {
@@ -61,7 +61,7 @@ object AudiogameInstaller {
             var changed = false
 
             val legacyEntries = currentManual.filter { path ->
-                path.contains("/storage/emulated/") && path.contains("/VoxDeck/Audiogames/")
+                path.contains("/storage/emulated/") && path.contains("/EchoDeck/Audiogames/")
             }
 
             for (legacyPath in legacyEntries) {
@@ -276,7 +276,7 @@ object AudiogameInstaller {
                 instanceFollowRedirects = true
                 connectTimeout = 15_000
                 readTimeout = 30_000
-                setRequestProperty("User-Agent", "VoxDeck/0.1 (Android)")
+                setRequestProperty("User-Agent", "EchoDeck (Android)")
             }
             try {
                 val code = conn.responseCode

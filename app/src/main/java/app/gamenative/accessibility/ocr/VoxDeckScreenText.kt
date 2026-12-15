@@ -71,7 +71,7 @@ object VoxDeckScreenText {
         val height = surface.height
         if (width <= 0 || height <= 0) return null
         val bitmap = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
-        val thread = HandlerThread("VoxDeckScreenText").apply { start() }
+        val thread = HandlerThread("EchoDeckScreenText").apply { start() }
         return try {
             val result = suspendCancellableCoroutine { cont ->
                 try {

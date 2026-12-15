@@ -330,7 +330,7 @@ object VoxDeckSpeechRouter {
                 }
             } catch (e: SecurityException) {
                 Timber.w(e, "[VoxDeckSpeech] BackTalk refused the bind")
-                lastBindProblem = "Android blocked the connection because VoxDeck lacks Backtalk's speak permission"
+                lastBindProblem = "Android blocked the connection because EchoDeck lacks Backtalk's speak permission"
                 false
             } catch (e: Exception) {
                 Timber.w(e, "[VoxDeckSpeech] BackTalk bindService unavailable")
@@ -372,7 +372,7 @@ object VoxDeckSpeechRouter {
             sandFlySpeech != null -> "Connected to SandFly. Game speech goes through SandFly."
             backTalkSpeech != null ->
                 "Connected to Backtalk. A test message was sent to Backtalk. If you didn't hear it, " +
-                    "open Backtalk's settings, turn on Let other apps speak, and allow VoxDeck in its Apps list. " +
+                    "open Backtalk's settings, turn on Let other apps speak, and allow EchoDeck in its Apps list. " +
                     "Backtalk also stays silent while the phone is locked."
             sandFlyBindAccepted || backTalkBindAccepted -> "Still connecting to the screen reader. Try the test again in a moment."
             else -> "Not connected to Backtalk or SandFly" + (lastBindProblem?.let { ": $it." } ?: ".")

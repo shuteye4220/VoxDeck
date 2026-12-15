@@ -349,7 +349,7 @@ object SenseReader {
         val parts = ArrayList<String>()
         if (!welcomed) {
             welcomed = true
-            parts += "VoxDeck Sense. Press Space with h for help."
+            parts += "EchoDeck Sense. Press Space with h for help."
         }
         if (full) {
             // What a dialog says before the box to type in. Its own title is often only "dialog".

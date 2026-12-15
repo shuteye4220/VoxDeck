@@ -52,7 +52,7 @@ class LinuxGameManagerTest {
         val input = listOf(
             "SET SELF PRIORITY IMPORTANT",
             "SPEAK",
-            "Welcome to VoxDeck",
+            "Welcome to EchoDeck",
             "..dot line",
             ".",
             "CANCEL ALL",
@@ -71,7 +71,7 @@ class LinuxGameManagerTest {
         )
 
         assertEquals(1, spoken.size)
-        assertEquals("Welcome to VoxDeck\n.dot line", spoken[0].first)
+        assertEquals("Welcome to EchoDeck\n.dot line", spoken[0].first)
         assertTrue(spoken[0].second)
         assertEquals(1, cancelCount)
         val replies = out.toString()

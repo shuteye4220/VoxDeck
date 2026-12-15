@@ -21,7 +21,7 @@ import timber.log.Timber
  */
 object JvpaCatalog {
     private const val ASSET_PATH = "voxdeck/jvpa-catalog.json"
-    private const val CACHE_RELATIVE_PATH = "VoxDeck/jvpa-catalog.json"
+    private const val CACHE_RELATIVE_PATH = "EchoDeck/jvpa-catalog.json"
     private const val CONNECT_TIMEOUT_MS = 10_000
     private const val READ_TIMEOUT_MS = 15_000
 
@@ -89,7 +89,7 @@ object JvpaCatalog {
         val connection = URL(url).openConnection() as HttpURLConnection
         connection.connectTimeout = CONNECT_TIMEOUT_MS
         connection.readTimeout = READ_TIMEOUT_MS
-        connection.setRequestProperty("User-Agent", "VoxDeck")
+        connection.setRequestProperty("User-Agent", "EchoDeck")
         return connection.inputStream.bufferedReader(Charsets.UTF_8).use { it.readText() }
     }
 

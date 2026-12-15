@@ -121,7 +121,7 @@ private fun JvpaSubmenuHome(
         Text(
             text = "JVPA packages do not include game ROMs. After installing a game, give it " +
                 "your own ROM: either import it from inside the game's launcher, or use " +
-                "Import ROM on the game's card — VoxDeck places the file in the game's rom " +
+                "Import ROM on the game's card — EchoDeck places the file in the game's rom " +
                 "folder, the same place the file would go if you copied it there yourself.",
             style = MaterialTheme.typography.bodyMedium,
         )
