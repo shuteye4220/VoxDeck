@@ -32,7 +32,6 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -107,16 +106,6 @@ fun VoxDeckGameOverlay(
     var showHelpDialog by remember { mutableStateOf(false) }
     var showScreenTextDialog by remember { mutableStateOf(false) }
     var screenTextBusy by remember { mutableStateOf(false) }
-    // BrailleSense mode: keys go to these dialogs, not the game, while one is open.
-    val brailleSenseAvailable = remember { BrailleSenseBridge.isAvailable() }
-    var brailleSenseOn by remember { mutableStateOf(BrailleSenseBridge.isEnabled(context)) }
-    SideEffect {
-        BrailleSenseBridge.overlayDialogOpen =
-            showTextDialog || showHistoryDialog || showHelpDialog || showScreenTextDialog
-    }
-    DisposableEffect(Unit) {
-        onDispose { BrailleSenseBridge.overlayDialogOpen = false }
-    }
     var screenTextResult by remember { mutableStateOf<VoxDeckScreenText.Result?>(null) }
     val hostView = LocalView.current
     val scope = rememberCoroutineScope()
@@ -132,7 +121,6 @@ fun VoxDeckGameOverlay(
             }
         }
     }
-
 
     val keySink = remember(xServerProvider) {
         VoxDeckXServerKeySink(
@@ -278,15 +266,6 @@ fun VoxDeckGameOverlay(
             overlayEnabled = overlayEnabled,
             lowLatencyAudioEnabled = lowLatencyAudioEnabled,
             onToggleLowLatencyAudio = onToggleLowLatencyAudio,
-            brailleSenseOn = if (brailleSenseAvailable) brailleSenseOn else null,
-            onToggleBrailleSense = {
-                val next = !brailleSenseOn
-                brailleSenseOn = next
-                BrailleSenseBridge.setEnabled(context, next)
-                VoxDeckSpeechRouter.announce(
-                    if (next) "BrailleSense keyboard on" else "BrailleSense keyboard off",
-                )
-            },
             onSelectMode = { nextMode ->
                 padMode = nextMode
                 VoxDeckSpeechRouter.announce("Input mode: ${nextMode.label}")
@@ -391,8 +370,6 @@ private fun VoxDeckPauseDialog(
     overlayEnabled: Boolean,
     lowLatencyAudioEnabled: Boolean,
     onToggleLowLatencyAudio: (() -> Unit)?,
-    brailleSenseOn: Boolean?, // null when this isn't a BrailleSense
-    onToggleBrailleSense: () -> Unit,
     onSelectMode: (VoxDeckPlayPadView.PadMode) -> Unit,
     onToggleSpeechBackend: () -> Unit,
     onOpenTextEntry: () -> Unit,
@@ -440,11 +417,6 @@ private fun VoxDeckPauseDialog(
                 }
                 OutlinedButton(onClick = onToggleSpeechBackend, modifier = Modifier.fillMaxWidth()) {
                     Text("Speech: ${preferredBackend.label}")
-                }
-                if (brailleSenseOn != null) {
-                    OutlinedButton(onClick = onToggleBrailleSense, modifier = Modifier.fillMaxWidth()) {
-                        Text("BrailleSense Keyboard: ${if (brailleSenseOn) "On" else "Off"}")
-                    }
                 }
                 if (onToggleLowLatencyAudio != null) {
                     OutlinedButton(onClick = onToggleLowLatencyAudio, modifier = Modifier.fillMaxWidth()) {
